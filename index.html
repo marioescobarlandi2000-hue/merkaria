@@ -378,7 +378,7 @@ const csvQ=x=>{let s=String(x??'');if(typeof x!=='number'&&/^[=+\-@\t\r]/.test(s
 
 /* ================= almacenamiento (local o en vivo) ================= */
 const Local={key:'sq.data.v1',
- load(){const d=LS.get(this.key,null)||{};S.products=d.products||[];S.sales=(d.sales||[]).sort((a,b)=>b.ts-a.ts);S.moves=d.moves||[];S.orders=(d.orders||[]).sort((a,b)=>b.ts-a.ts);S.users=d.users||[];S.devices=d.devices||[];S.cfg={...DEF_CFG,...(d.cfg||{})}},
+ load(){const d=LS.get(this.key,null)||{};S.products=d.products||[];S.sales=(d.sales||[]).sort((a,b)=>b.ts-a.ts);S.moves=d.moves||[];S.orders=(d.orders||[]).sort((a,b)=>b.ts-a.ts);S.users=d.users||[];S.devices=d.devices||[];S.cfg={...DEF_CFG,...(d.cfg||{})};applySeed()},
  // Recarga lo último guardado antes de cada cambio: evita que dos pestañas se pisen los datos
  fresh(){if(S.mode==='local')this.load()},
  persist(){try{localStorage.setItem(this.key,JSON.stringify({products:S.products,sales:S.sales,moves:S.moves,orders:S.orders,users:S.users,devices:S.devices,cfg:S.cfg}))}catch(e){toast('No se pudo guardar: el almacenamiento del navegador está lleno. Descarga un respaldo.','bad');throw new Error('Almacenamiento lleno')}try{bc&&bc.postMessage('sync')}catch(e){}}};
@@ -1484,7 +1484,7 @@ async function restoreData(d,{silent=false}={}){
  for(const v of(d.sales||[]).filter(okId))if(Array.isArray(v.items)&&+v.ts)await API.putSale({...v,total:r2(+v.total||0),items:v.items.map(i=>({...i,cant:r3(+i.cant||0),precio:r2(+i.precio||0)}))});
  for(const m of(d.moves||[]).filter(okId).slice(0,3000))await API.addMove({...m,items:Array.isArray(m.items)?m.items:[]});
  for(const o of(d.orders||[]).filter(okId))if(Array.isArray(o.materiales))await API.putOrder(o);
- for(const u of(d.users||[]).filter(okId))if(u.nombre&&u.hash&&!(ACC.owner&&u.rol==='principal'))await API.putUser({...u,nombre:String(u.nombre).slice(0,40),rol:u.rol==='principal'?'principal':'vendedor'});
+ for(const u of(d.users||[]).filter(okId))if(u.nombre&&u.hash&&u.rol!=='principal')await API.putUser({...u,nombre:String(u.nombre).slice(0,40),rol:u.rol==='principal'?'principal':'vendedor'});
  for(const x of(d.devices||[]).filter(okId))if(x.tok)await API.putDevice(x);
  if(d.cfg&&typeof d.cfg==='object'){const c={...d.cfg};for(const k of Object.keys(c))if(/^seq/.test(k))c[k]=Math.max(+c[k]||1,+S.cfg[k]||1);await API.saveCfg(c)}
  if(!silent)toast('Respaldo restaurado','ok');
@@ -1624,6 +1624,10 @@ async function sha(t){needCrypto();return b64(await crypto.subtle.digest('SHA-25
 const PERMS={vender:'Vender y cobrar',ingreso:'Ingresar mercadería y etiquetas',produccion:'Producción',reportes:'Ver costos, reportes y anular ventas'};
 const VIEW_PERM={panel:'reportes',vender:'vender',ingreso:'ingreso',inventario:null,produccion:'produccion',etiquetas:'ingreso',ventas:'vender',movimientos:'reportes',sucursales:'admin',ia:'reportes',integraciones:'admin',ajustes:'admin',cuentas:'admin',celulares:'admin'};
 const ACC={owner:false,ready:false,session:LS.get('mk.session',null)};
+// Cuenta principal fija: la crea y administra Claude. No se puede crear ni cambiar desde la página.
+const SEED_PRINCIPAL={id:'principal',usuario:'mario',nombre:'Mario Escobar',rol:'principal',perm:{},salt:'sH0BheYkUmliriAZPewevg==',hash:'WfhYGuFQi8CiFdB3UKxHAi85VgOWDp1xrzEDZo62uIs=',activo:true,fija:true,creado:1764763200000};
+function applySeed(){if(S.mode==='db')return;S.users=S.users.filter(x=>!(x.rol==='principal'&&x.id!=='principal'));const i=S.users.findIndex(u=>u.id==='principal');const c=i>=0?S.users[i]:null;if(c&&c.fija&&c.hash===SEED_PRINCIPAL.hash&&c.usuario===SEED_PRINCIPAL.usuario)return;const u={...SEED_PRINCIPAL};if(i>=0)S.users[i]=u;else S.users.push(u)}
+const userSlug=s=>fold(s).replace(/[^a-z0-9._-]+/g,'.').replace(/^[.]+|[.]+$/g,'').slice(0,30);
 const me=()=>{const s=ACC.session;if(!s)return null;const u=S.users.find(x=>x.id===s.uid);return u&&u.activo!==false?u:null};
 const isPrincipal=u=>!!u&&u.rol==='principal';
 function can(p){const u=me();if(!u)return false;if(isPrincipal(u))return true;if(p==='admin')return false;if(p==null)return true;return !!(u.perm&&u.perm[p])}
@@ -1637,11 +1641,12 @@ async function checkPin(u,pin){const t=tries(u.id);if(Date.now()<t.until)throw n
  const ok=u.hash&&u.salt&&(await hashPin(pin,u.salt))===u.hash;
  if(!ok){t.n++;if(t.n>=5){t.until=Date.now()+60000*Math.min(10,t.n-4);}LS.set('mk.tries.'+u.id,t);throw new Error(t.n>=5?'Clave incorrecta. Cuenta bloqueada un momento en este equipo.':'Clave incorrecta')}
  LS.set('mk.tries.'+u.id,{n:0,until:0});return true}
-async function makeUser({nombre,clave,rol='vendedor',perm={vender:true},suc=''}){
+async function makeUser({nombre,usuario,clave,rol='vendedor',perm={vender:true},suc=''}){
  nombre=String(nombre||'').trim().replace(/\s+/g,' ');if(nombre.length<2)throw new Error('Escribe el nombre de la persona');
+ usuario=userSlug(usuario||nombre);if(usuario.length<3)throw new Error('El usuario debe tener al menos 3 letras o números');if(S.users.some(u=>(u.usuario||userSlug(u.nombre))===usuario))throw new Error('Ese usuario ya existe');
  if(S.users.some(u=>norm(u.nombre)===norm(nombre)))throw new Error('Ya existe una cuenta con ese nombre');
  validClave(clave,rol);const salt=randB64(16);
- return{id:rol==='principal'?'principal':uid('u_'),nombre,rol,perm:rol==='principal'?{}:{vender:!!perm.vender,ingreso:!!perm.ingreso,produccion:!!perm.produccion,reportes:!!perm.reportes},suc:suc||'',salt,hash:await hashPin(clave,salt),activo:true,creado:Date.now()}}
+ return{id:rol==='principal'?'principal':uid('u_'),nombre,usuario,rol,perm:rol==='principal'?{}:{vender:!!perm.vender,ingreso:!!perm.ingreso,produccion:!!perm.produccion,reportes:!!perm.reportes},suc:suc||'',salt,hash:await hashPin(clave,salt),activo:true,creado:Date.now()}}
 function validClave(c,rol){c=String(c||'');if(rol==='principal'){if(c.length<6)throw new Error('La contraseña principal debe tener al menos 6 caracteres')}else if(!/^\d{4,6}$/.test(c))throw new Error('El PIN del vendedor debe tener de 4 a 6 números');
  if(/^(\d)\1+$/.test(c)||['1234','12345','123456','0000','654321'].includes(c))throw new Error('Esa clave es muy fácil de adivinar; elige otra')}
 
@@ -1650,7 +1655,7 @@ const Gate={el:null,
  show(mode){closeAllModals();Cam.stop();if(!this.el){this.el=document.createElement('div');this.el.className='gate';this.el.id='gate';document.body.append(this.el)}$('.app').inert=true;$('#bnav').classList.add('hide');
   if(!ACC.ready){this.el.innerHTML=`<div class="box"><p class="muted" style="margin:0">Cargando cuentas…</p></div>`;return}
   const users=S.users.filter(u=>u.activo!==false);
-  if(!users.some(isPrincipal)&&!ACC.owner){S.mode==='db'?this.waitOwner():this.firstRun();return}
+  if(!users.some(isPrincipal)&&!ACC.owner){this.waitOwner();return}
   this.pick(users)},
  hide(){if(this.el){this.el.remove();this.el=null}$('.app').inert=false;$('#bnav').classList.remove('hide')},
  head:(t,sub)=>`<a class="brand" style="padding:0 0 18px" aria-label="Merkaria"><svg width="40" height="40"><use href="#i-logo"/></svg><div><b>Merkaria</b><small>${esc(S.cfg.empresa||'')}</small></div></a><h1>${t}</h1>${sub?`<p class="muted" style="margin:0 0 6px">${sub}</p>`:''}`,
@@ -1669,6 +1674,16 @@ const Gate={el:null,
     await modal({title:'Guarda tu código de recuperación',body:`<p style="margin-top:0">Si olvidas la contraseña principal, este código te deja crear una nueva. Anótalo en un lugar seguro: no se vuelve a mostrar.</p><p style="font-size:28px;font-weight:700;letter-spacing:.08em;text-align:center;margin:18px 0">${esc(rec.toUpperCase())}</p>`,actions:[{label:'Ya lo anoté',cls:'pri',value:true}]});
     this.hide();afterLogin()}catch(err){toast(err.message,'bad');b.disabled=false}}},
  pick(users){
+  const last=LS.get('mk.lastuser','');const lu=S.users.find(u=>u.id===last);
+  this.el.innerHTML=`<div class="box">${this.head('Iniciar sesión','Escribe tu usuario y tu contraseña.')}<form id="g_lf" class="grid" style="gap:12px;margin-top:14px"><label class="f">Usuario<input type="text" id="g_u" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="40" required value="${esc(lu?.usuario||'')}"></label><label class="f">Contraseña<input type="password" id="g_pw" autocomplete="current-password" required></label><button class="btn pri big" type="submit">Entrar</button></form>${this.scanLink()}</div>`;this.bindScan();
+  const f=$('#g_lf',this.el),uu=$('#g_u',this.el),pw=$('#g_pw',this.el);if(matchMedia('(pointer:fine)').matches)(uu.value?pw:uu).focus();
+  f.onsubmit=async e=>{e.preventDefault();const b=$('button[type=submit]',f);b.disabled=true;
+   try{const k=userSlug(uu.value);const u=users.find(x=>x.activo!==false&&x.hash&&(x.usuario?x.usuario===k:userSlug(x.nombre)===k));
+    if(!u){await hashPin(pw.value,SEED_PRINCIPAL.salt);throw new Error('Usuario o contraseña incorrectos')}
+    try{await checkPin(u,pw.value)}catch(er){throw new Error(/Demasiados|bloqueada/.test(er.message)?er.message:'Usuario o contraseña incorrectos')}
+    LS.set('mk.lastuser',u.id);setSession(u);this.hide();afterLogin();toast('Hola, '+u.nombre,'ok')}
+   catch(er){const bx=$('.box',this.el);if(bx){bx.classList.remove('shake');void bx.offsetWidth;bx.classList.add('shake')}toast(er.message,'bad');pw.value='';pw.focus();b.disabled=false}}},
+ pickOld(users){
   const list=users.filter(u=>!(isPrincipal(u)&&!u.hash)).sort((a,b)=>(isPrincipal(b)?1:0)-(isPrincipal(a)?1:0)||a.nombre.localeCompare(b.nombre,'es'));
   const last=LS.get('mk.lastuser','');
   this.el.innerHTML=`<div class="box">${this.head('¿Quién está vendiendo?','Toca tu nombre y escribe tu clave.')}
@@ -1834,28 +1849,32 @@ const Scanner={el:null,tr:null,link:LS.get('mk.link',null),cat:new Map(),state:'
 VIEWS.cuentas={mount(v){
  v.innerHTML=`<div class="row between"><div><h1>Cuentas y vendedores</h1><p class="sub">Cada persona entra con su nombre y su PIN. Las ventas, ingresos y movimientos quedan registrados a su nombre.</p></div><button class="btn pri" id="cu_add">${ic('plus')} Nueva cuenta</button></div>
  <div class="card pad0"><div class="tw"><table class="stack"><thead><tr><th>Persona</th><th>Puede</th><th>Sucursal</th><th class="num">Vendido hoy</th><th></th></tr></thead><tbody id="cu_b"></tbody></table></div></div>
- <p class="small muted" style="margin-top:14px">${ACC.owner?'Esta es tu página de Claude: tú entras directo como cuenta principal. También puedes pedirle a Claude en el chat que cree una cuenta o cambie un PIN.':'La contraseña principal solo la conoce el dueño. Si alguien olvida su PIN, cámbialo desde aquí.'}</p>`;
+ <p class="small muted" style="margin-top:14px">${ACC.owner?'Esta es tu página de Claude: tú entras directo como cuenta principal. También puedes pedirle a Claude en el chat que cree una cuenta o cambie un PIN.':'La cuenta principal la crea y administra Claude. Cada vendedor entra con su usuario y su PIN; si lo olvida, cámbialo desde aquí.'}</p>`;
  $('#cu_add').onclick=()=>editUser(null)},
  refresh(){const today=dayKey(Date.now());const tot=id=>S.sales.filter(v=>v.estado!=='anulada'&&dayKey(v.ts)===today&&v.vend?.id===id).reduce((a,v)=>a+v.total,0);
   const list=[...S.users].sort((a,b)=>(isPrincipal(b)?1:0)-(isPrincipal(a)?1:0)||a.nombre.localeCompare(b.nombre,'es'));
-  $('#cu_b').innerHTML=list.map(u=>`<tr style="${u.activo===false?'opacity:.5':''}"><td><div class="row" style="flex-wrap:nowrap;gap:10px"><span class="av">${esc(initials(u.nombre))}</span><div class="pname"><b>${esc(u.nombre)}${u.id===me()?.id?' <span class="pill ok">tú</span>':''}</b><small>${isPrincipal(u)?'Cuenta principal':u.activo===false?'Desactivada':'Vendedor'}</small></div></div></td><td class="small">${isPrincipal(u)?'Todo':Object.keys(PERMS).filter(k=>u.perm?.[k]).map(k=>PERMS[k]).join(', ')||'Solo ver inventario'}</td><td>${esc(u.suc?sucName(u.suc):'La del equipo')}</td><td class="num">${money(tot(u.id))}</td><td class="act"><div class="row" style="gap:6px;flex-wrap:nowrap;justify-content:flex-end"><button class="btn sm" data-e="${esc(u.id)}">${isPrincipal(u)?'Cambiar contraseña':'Editar'}</button></div></td></tr>`).join('')||`<tr><td colspan="5"><div class="empty">${ic('users')}<p>Sin cuentas.</p></div></td></tr>`;
+  $('#cu_b').innerHTML=list.map(u=>`<tr style="${u.activo===false?'opacity:.5':''}"><td><div class="row" style="flex-wrap:nowrap;gap:10px"><span class="av">${esc(initials(u.nombre))}</span><div class="pname"><b>${esc(u.nombre)}${u.id===me()?.id?' <span class="pill ok">tú</span>':''}</b><small>usuario: ${esc(u.usuario||userSlug(u.nombre))} · ${isPrincipal(u)?'Cuenta principal':u.activo===false?'Desactivada':'Vendedor'}</small></div></div></td><td class="small">${isPrincipal(u)?'Todo':Object.keys(PERMS).filter(k=>u.perm?.[k]).map(k=>PERMS[k]).join(', ')||'Solo ver inventario'}</td><td>${esc(u.suc?sucName(u.suc):'La del equipo')}</td><td class="num">${money(tot(u.id))}</td><td class="act"><div class="row" style="gap:6px;flex-wrap:nowrap;justify-content:flex-end">${isPrincipal(u)?'<span class="pill n">Administrada por Claude</span>':`<button class="btn sm" data-e="${esc(u.id)}">Editar</button>`}</div></td></tr>`).join('')||`<tr><td colspan="5"><div class="empty">${ic('users')}<p>Sin cuentas.</p></div></td></tr>`;
   $$('#cu_b [data-e]').forEach(b=>b.onclick=()=>editUser(S.users.find(u=>u.id===b.dataset.e)))}};
 async function editUser(u){
  const isNew=!u;const pr=isPrincipal(u);
- if(pr){const r=await modal({title:'Cambiar contraseña principal',body:`<div class="grid" style="gap:12px"><label class="f">Nombre<input type="text" id="eu_n" maxlength="40" value="${esc(u.nombre)}"></label>${ACC.owner?'':`<label class="f">Contraseña actual<input type="password" id="eu_o" autocomplete="current-password"></label>`}<label class="f">Nueva contraseña<span class="h">Déjala vacía para no cambiarla</span><input type="password" id="eu_p" autocomplete="new-password"></label></div>`,
+ if(pr){toast('La cuenta principal la crea y administra Claude. Para cambiar su usuario o contraseña, pídeselo a Claude.','warn',null,null,6000);return}
+ if(false){const r=await modal({title:'Cambiar contraseña principal',body:`<div class="grid" style="gap:12px"><label class="f">Nombre<input type="text" id="eu_n" maxlength="40" value="${esc(u.nombre)}"></label>${ACC.owner?'':`<label class="f">Contraseña actual<input type="password" id="eu_o" autocomplete="current-password"></label>`}<label class="f">Nueva contraseña<span class="h">Déjala vacía para no cambiarla</span><input type="password" id="eu_p" autocomplete="new-password"></label></div>`,
   actions:[{label:'Cancelar',value:null},{label:'Guardar',cls:'pri',run:async b=>{const nombre=$('#eu_n',b).value.trim();if(nombre.length<2)throw new Error('Escribe un nombre');if(S.users.some(x=>x.id!==u.id&&norm(x.nombre)===norm(nombre)))throw new Error('Ese nombre ya lo usa otra cuenta');const p=$('#eu_p',b).value;const patch={nombre};
    if(p){if(!ACC.owner)await checkPin(u,$('#eu_o',b).value);validClave(p,'principal');patch.salt=randB64(16);patch.hash=await hashPin(p,patch.salt)}return patch}}]});
   if(r){await API.putUser({...u,...r});renderMe();toast('Cuenta principal actualizada','ok')}return}
  const P=u?.perm||{vender:true};
  const r=await modal({title:isNew?'Nueva cuenta':'Editar a '+u.nombre,body:`<div class="fields"><label class="f full">Nombre de la persona *<input type="text" id="eu_n" maxlength="40" value="${esc(u?.nombre||'')}" placeholder="Ej. Ana Torres"></label>
-  <label class="f">${isNew?'PIN *':'Nuevo PIN'}<span class="h">${isNew?'4 a 6 números':'Vacío = no cambiar'}</span><input type="password" id="eu_p" inputmode="numeric" maxlength="6" autocomplete="new-password"></label><label class="f">Sucursal habitual<select id="eu_s"><option value="">La del equipo</option>${SUCS().map(s=>`<option value="${esc(s.id)}" ${u?.suc===s.id?'selected':''}>${esc(s.nombre)}</option>`).join('')}</select></label>
+  <label class="f">Usuario *<span class="h">Con esto inicia sesión</span><input type="text" id="eu_u" maxlength="30" autocapitalize="none" spellcheck="false" value="${esc(u?.usuario||'')}" placeholder="Ej. ana"></label>
+  <label class="f">${isNew?'Contraseña (PIN) *':'Nueva contraseña (PIN)'}<span class="h">${isNew?'4 a 6 números':'Vacío = no cambiar'}</span><input type="password" id="eu_p" inputmode="numeric" maxlength="6" autocomplete="new-password"></label><label class="f">Sucursal habitual<select id="eu_s"><option value="">La del equipo</option>${SUCS().map(s=>`<option value="${esc(s.id)}" ${u?.suc===s.id?'selected':''}>${esc(s.nombre)}</option>`).join('')}</select></label>
   <div class="full"><b style="font-size:14px">Puede</b>${Object.entries(PERMS).map(([k,t])=>`<label class="chk"><input type="checkbox" data-p="${k}" ${P[k]?'checked':''}> ${t}</label>`).join('')}</div>
   ${isNew?'':`<label class="chk full"><input type="checkbox" id="eu_a" ${u.activo!==false?'checked':''}> Cuenta activa (desmarca para impedir que entre)</label>`}</div>`,
   actions:[...(isNew?[]:[{label:'Eliminar',cls:'danger',value:'del'}]),{label:'Cancelar',value:null},{label:isNew?'Crear cuenta':'Guardar',cls:'pri',run:async b=>{
    const nombre=$('#eu_n',b).value.trim().replace(/\s+/g,' ');const pin=$('#eu_p',b).value.trim();const perm={};$$('[data-p]',b).forEach(c=>perm[c.dataset.p]=c.checked);const suc=$('#eu_s',b).value;
-   if(isNew)return await makeUser({nombre,clave:pin,perm,suc});
+   const usuario=userSlug($('#eu_u',b).value||nombre);
+   if(isNew)return await makeUser({nombre,usuario,clave:pin,perm,suc});
    if(nombre.length<2)throw new Error('Escribe el nombre');if(S.users.some(x=>x.id!==u.id&&norm(x.nombre)===norm(nombre)))throw new Error('Ya existe una cuenta con ese nombre');
-   const patch={...u,nombre,perm,suc,activo:$('#eu_a',b).checked};if(pin){validClave(pin,'vendedor');patch.salt=randB64(16);patch.hash=await hashPin(pin,patch.salt)}return patch}}]});
+   if(usuario.length<3)throw new Error('El usuario debe tener al menos 3 letras o números');if(S.users.some(x=>x.id!==u.id&&(x.usuario||userSlug(x.nombre))===usuario))throw new Error('Ese usuario ya existe');
+   const patch={...u,nombre,usuario,perm,suc,activo:$('#eu_a',b).checked};if(pin){validClave(pin,'vendedor');patch.salt=randB64(16);patch.hash=await hashPin(pin,patch.salt)}return patch}}]});
  if(!r)return;
  if(r==='del'){if(!await confirmDlg('Eliminar cuenta',`¿Eliminar la cuenta de ${u.nombre}? Sus ventas pasadas conservan su nombre. Si solo quieres impedir que entre, mejor desactívala.`,'Eliminar'))return;await API.delUser(u.id);for(const d of S.devices.filter(d=>d.uid===u.id))await API.putDevice({...d,uid:''});toast('Cuenta eliminada');return}
  await API.putUser(r);if(r.id===me()?.id)renderMe();toast(isNew?`Cuenta de ${r.nombre} creada`:'Cuenta actualizada','ok')}
