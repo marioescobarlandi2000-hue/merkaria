@@ -1074,7 +1074,7 @@ function pickProducts(){let sel=new Set();
   actions:[{label:'Cancelar',value:null},{label:'Agregar (1 c/u)',cls:'pri',run:()=>[...sel]}]})}
 
 /* ---------- Vender / Escanear ---------- */
-const SC={det:null,ac:null,mode:LS.get('sq.scanmode','carrito'),cam:null};
+const SC={det:null,ac:null,mode:'carrito',cam:null};
 const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
 // Lee un código de una imagen o video. roi=true recorta el centro (más rápido y preciso con QR pequeños)
 async function decodeFrom(src,maxSide=900,both=false,roi=false){
@@ -1117,7 +1117,7 @@ async function camStart(){
  catch(e){vw.innerHTML=idleViewer();scanMsg(e.message,7000)}
 }
 function camStop(){Cam.stop();const vw=$('#sc_v');if(vw){vw.innerHTML=idleViewer();$('#sc_start')?.classList.remove('hide');$('#sc_stop')?.classList.add('hide')}}
-const idleViewer=()=>`<div class="idle">${ic('scan')}<b>Apunta la cámara al QR de la etiqueta</b><span class="small">Cada lectura registra la venta y descuenta el stock en vivo</span></div>`;
+const idleViewer=()=>`<div class="idle">${ic('scan')}<b>Apunta la cámara al QR de la etiqueta</b><span class="small">Cada lectura suma el producto al carrito</span></div>`;
 function scanMsg(t,ms=4500){const vw=$('#sc_v');if(!vw)return;let m=$('.msg',vw);if(!m){m=document.createElement('div');m.className='msg';vw.append(m)}m.textContent=t;clearTimeout(m._t);m._t=setTimeout(()=>m.remove(),ms)}
 async function decodeFile(file){
  if(!file)return;await initDetector();let img;try{img=await createImageBitmap(file)}catch(e){img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=URL.createObjectURL(file)})}
@@ -1128,18 +1128,14 @@ async function onCode(raw,live){
  const p=byCode(code);const vw=$('#sc_v');
  if(!p){beep(false);scanMsg('Código no registrado: '+code);toast('Código no registrado: '+code,'bad','Registrar',()=>{ING.mode='nuevo';ING.code=code;location.hash='#ingreso'});return}
  if(vw){vw.classList.add('hit');setTimeout(()=>vw.classList.remove('hit'),500)}
- if(SC.mode==='directa'){
-  try{const v=await registrarVenta([{id:p.id,cant:1}],{metodo:'Efectivo',canal:LS.get('sq.canal',canales()[0]),origen:'escaner'});beep(true);const st=stockIn(prod(p.id),v.suc);scanMsg(`✓ Vendido ${p.nombre} · quedan ${num(st)}`);
-   toast(`Vendido ${p.nombre} · ${money(v.total)} · quedan ${isSvc(p)?'—':num(st)}`,'ok','Deshacer',async()=>{try{await anularVenta(v);toast('Venta anulada y stock devuelto')}catch(e){toast(e.message,'bad')}})}
-  catch(e){beep(false);scanMsg(e.message);toast(e.message,'bad')}
- }else{const ok=addToCart(p,1);beep(ok);scanMsg(ok?`+1 ${p.nombre} · ${money(p.precio)}`:'Sin stock: '+p.nombre)}
+ {const ok=addToCart(p,1);beep(ok);scanMsg(ok?`+1 ${p.nombre} · ${money(p.precio)}`:'Sin stock: '+p.nombre)}
 }
 const avail=p=>isSvc(p)?Infinity:stockIn(p,curSuc().id);
 function addToCart(p,n=1,quiet=false){const it=S.cart.find(x=>x.id===p.id);const want=r3((it?it.cant:0)+n);if(!S.cfg.stockNegativo&&want>avail(p)){if(!quiet)toast(`Solo hay ${num(avail(p))} de ${p.nombre} en ${curSuc().nombre}`,'warn');return false}
  if(it)it.cant=want;else S.cart.unshift({id:p.id,cant:n});saveCart();VIEWS.vender.cart();return true}
 VIEWS.vender={mount(v){
  const s=curSuc();
- v.innerHTML=`<div class="row between"><div><h1>Vender / Escanear</h1><p class="sub" style="margin-bottom:6px">Escanea la etiqueta QR: se registra la venta y el stock baja en todos los dispositivos.</p><p class="ctx" style="margin:0 0 16px">Vendiendo en <b>${esc(s.nombre)}</b> · punto ${esc(s.estab)}-${esc(s.pto)} ${multiSuc()?'<button type="button" class="btn sm" id="sc_suc">Cambiar</button>':''}</p><p class="ctx" id="sc_links" style="display:flex;margin:-8px 0 16px"></p></div><div class="seg" id="sc_mode"><button type="button" data-m="carrito">Carrito</button><button type="button" data-m="directa">Venta directa por escaneo</button></div></div>
+ v.innerHTML=`<div class="row between"><div><h1>Vender / Escanear</h1><p class="sub" style="margin-bottom:6px">Escanea las etiquetas QR: cada producto se suma al carrito y la venta se registra al tocar «Cobrar».</p><p class="ctx" style="margin:0 0 16px">Vendiendo en <b>${esc(s.nombre)}</b> · punto ${esc(s.estab)}-${esc(s.pto)} ${multiSuc()?'<button type="button" class="btn sm" id="sc_suc">Cambiar</button>':''}</p><p class="ctx" id="sc_links" style="display:flex;margin:-8px 0 16px"></p></div></div>
  <div class="scanwrap"><div class="grid">
   <div class="viewer" id="sc_v">${idleViewer()}</div>
   <div class="row"><button class="btn scanb big ${IN_CLAUDE?'hide':''}" id="sc_start" style="flex:1 1 140px">${ic('scan')} Cámara en vivo</button><button class="btn big hide" id="sc_stop" style="flex:1 1 140px">Detener</button><label class="btn big ${IN_CLAUDE?'scanb':''}" style="flex:1 1 140px">${ic('cam')} Foto del QR<input type="file" accept="image/*" capture="environment" id="sc_file" class="hide"></label></div>
@@ -1149,14 +1145,13 @@ VIEWS.vender={mount(v){
  <div class="card cart"><div class="row between"><h2 style="margin:0">Venta actual</h2><button class="btn sm ghost danger" id="sc_clr">Vaciar</button></div><div class="list" id="sc_cart"></div><div id="sc_tot" style="margin-top:14px"></div><button class="btn pri big" id="sc_pay" style="width:100%;margin-top:14px">Cobrar</button></div></div>
  <div class="mbar" id="sc_mbar"><div class="grow"><span class="small muted" id="sc_mn"></span><br><b id="sc_mt"></b></div><button class="btn pri" id="sc_mpay">Cobrar</button></div>`;
  const cs=$('#sc_suc');if(cs)cs.onclick=()=>pickSuc();
- $('#sc_hint').textContent=IN_CLAUDE?'En el celular, “Foto del QR” abre la cámara: toma la foto y la venta se registra. Para cámara continua usa el archivo HTML.':'Consejo: permite el acceso a la cámara la primera vez. En computadora puedes usar un lector de códigos USB en el buscador.';
- const setMode=()=>{$$('#sc_mode button').forEach(b=>b.classList.toggle('on',b.dataset.m===SC.mode));$('.cart').style.opacity=SC.mode==='directa'?.55:1;$('#sc_mbar').classList.toggle('hide',SC.mode==='directa')};
- $$('#sc_mode button').forEach(b=>b.onclick=()=>{SC.mode=b.dataset.m;LS.set('sq.scanmode',SC.mode);setMode();toast(SC.mode==='directa'?'Cada escaneo registra 1 unidad vendida al instante':'Los escaneos se suman al carrito')});setMode();
+ $('#sc_hint').textContent=IN_CLAUDE?'En el celular, “Foto del QR” abre la cámara: toma la foto y el producto se suma al carrito. Para cámara continua usa el archivo HTML.':'Consejo: permite el acceso a la cámara la primera vez. En computadora puedes usar un lector de códigos USB en el buscador.';
+ try{localStorage.removeItem('sq.scanmode')}catch(e){}
  $('#sc_start').onclick=camStart;$('#sc_stop').onclick=camStop;$('#sc_file').onchange=e=>{const f=e.target.files[0];e.target.value='';decodeFile(f)};
  const q=$('#sc_q'),sg=$('#sc_s');
  q.oninput=()=>{const t=fold(q.value);if(!t){sg.classList.add('hide');return}const r=S.products.filter(p=>fold(p.nombre+' '+p.codigo+' '+(p.barra||'')).includes(t)).sort((a,b)=>(a.tipo==='insumo')-(b.tipo==='insumo')).slice(0,8);
   sg.innerHTML=r.map(p=>`<button type="button" data-id="${esc(p.id)}"><span class="grow"><b>${esc(p.nombre)}</b><br><small class="muted">${esc(p.codigo)} · ${money(p.precio)}</small></span>${stockPill(p)}</button>`).join('')||'<p class="muted" style="padding:10px 12px;margin:0">Sin resultados</p>';sg.classList.remove('hide');
-  $$('button',sg).forEach(b=>b.onclick=()=>{const p=prod(b.dataset.id);q.value='';sg.classList.add('hide');if(!p)return;if(SC.mode==='directa')onCode(p.codigo,false);else addToCart(p,1);q.focus()})};
+  $$('button',sg).forEach(b=>b.onclick=()=>{const p=prod(b.dataset.id);q.value='';sg.classList.add('hide');if(!p)return;addToCart(p,1);q.focus()})};
  q.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const val=q.value.trim();if(!val)return;const p=byCode(val);if(p){q.value='';sg.classList.add('hide');onCode(p.codigo,false)}else{const b=$('button',sg);if(b)b.click();else onCode(val,false)}}};
  q.onblur=()=>setTimeout(()=>sg.classList.add('hide'),200);
  if(matchMedia('(pointer:fine)').matches)q.focus();
@@ -1800,13 +1795,12 @@ const Host={tr:null,id:LS.get('mk.hostid',null),kind:null,conns:{},pair:null,las
   if(!d){this.send(from,{t:'denied',why:'Este celular ya no está autorizado. Vuelve a vincularlo.'});return}
   c.t=Date.now();
   if(m.t==='ping'){this.send(from,{t:'pong'});return}
-  if(m.t==='mode'&&['carrito','consulta','venta'].includes(m.modo)){await API.putDevice({...d,modo:m.modo});this.send(from,{t:'mode',modo:m.modo});return}
+  if(m.t==='mode'&&['carrito','consulta'].includes(m.modo)){await API.putDevice({...d,modo:m.modo});this.send(from,{t:'mode',modo:m.modo});return}
   if(m.t==='scan'){const r=await this.scan(d,String(m.code||'').slice(0,120));this.send(from,{t:'res',n:m.n,...r});changedLinks()}},
  async scan(d,code){const p=byCode(code);this.last[d.id]={code,ts:Date.now(),nombre:p?.nombre};
   if(!p){toast(`${d.nombre}: código no registrado (${code})`,'warn');return{ok:false,msg:'Código no registrado'}}
-  const info=x=>({codigo:x.codigo,nombre:x.nombre,precio:+x.precio||0,stock:isSvc(x)?-1:stockIn(x,curSuc().id)});const modo=d.modo||'carrito';
+  const info=x=>({codigo:x.codigo,nombre:x.nombre,precio:+x.precio||0,stock:isSvc(x)?-1:stockIn(x,curSuc().id)});const modo=d.modo==='consulta'?'consulta':'carrito';
   if(modo==='consulta')return{ok:true,p:info(p),msg:'Solo consulta'};
-  if(modo==='venta'){try{const v=await registrarVenta([{id:p.id,cant:1}],{metodo:'Efectivo',canal:LS.get('sq.canal',canales()[0]),origen:'celular',vend:devVend(d)||meSig()});toast(`${d.nombre}: vendido ${p.nombre} · ${money(v.total)}`,'ok');return{ok:true,p:info(prod(p.id)),msg:'Vendido · '+v.numero}}catch(e){return{ok:false,p:info(p),msg:e.message}}}
   const ok=addToCart(p,1,true);if(ok)toast(`${d.nombre}: +1 ${p.nombre}`,'ok',S.view==='vender'?null:'Ver carrito',()=>location.hash='#vender',2500);
   const t=calcTotals(cartLines());return ok?{ok:true,p:info(p),msg:'En el carrito de la computadora',cart:{n:S.cart.reduce((a,i)=>a+i.cant,0),total:t.total}}:{ok:false,p:info(p),msg:`Sin stock en ${curSuc().nombre}`}},
  pushCat(){clearTimeout(this._pc);this._pc=setTimeout(()=>{const cat=catalog();for(const[f,c]of Object.entries(this.conns))if(Date.now()-c.t<60000)this.send(f,{t:'cat',cat})},1500)},
@@ -1821,14 +1815,14 @@ const Scanner={el:null,tr:null,link:LS.get('mk.link',null),cat:new Map(),state:'
  async open(opts={}){Gate.hide();closeAllModals();LS.set('mk.mode','scanner');$('.app').inert=true;$('#bnav').classList.add('hide');
   this.dev=this.dev||Object.assign({id:LS.get('mk.devid',null)||(()=>{const x='d'+randId(10);LS.set('mk.devid',x);return x})()},await detectDevice());
   if(!this.el){this.el=document.createElement('div');this.el.className='scanner';document.body.append(this.el)}
-  const c=LS.get('mk.cat',null);if(c&&Array.isArray(c.cat))this.loadCat(c.cat);this.info=LS.get('mk.linkinfo',null);this.modo=this.info?.dev?.modo||'carrito';
+  const c=LS.get('mk.cat',null);if(c&&Array.isArray(c.cat))this.loadCat(c.cat);this.info=LS.get('mk.linkinfo',null);this.modo=this.info?.dev?.modo==='consulta'?'consulta':'carrito';
   this.render();this.startCam();
   if(opts.pair)await this.pair(opts.pair);else if(this.link)this.connect()},
  render(){const linked=!!this.link;
   if(!$('#sn_cam',this.el))this.el.innerHTML=`<div id="sn_top"></div><div id="sn_md"></div><div class="cam" id="sn_cam"><div class="frame"></div></div><div class="last" id="sn_last"></div>`;
   $('#sn_top',this.el).innerHTML=`<div class="sbar"><svg width="30" height="30"><use href="#i-logo"/></svg><div style="flex:1;min-width:0"><b id="sn_n"></b><small id="sn_s"></small></div><span class="dot" id="sn_d"></span><button type="button" class="btn ghost icon-btn" id="sn_t" title="Linterna" aria-label="Linterna" style="color:#fff">${ic('bolt')}</button><button type="button" class="btn ghost icon-btn" id="sn_m" aria-label="Opciones" style="color:#fff">${ic('more')}</button></div>`;
   $('#sn_n',this.el).textContent=linked?(this.info?.dev?.nombre||this.dev.nombre):'Escáner Merkaria';
-  $('#sn_md',this.el).innerHTML=linked?`<div class="modes" id="sn_modes">${[['carrito','Al carrito de la PC'],['consulta','Solo consultar'],['venta','Venta directa']].map(([k,t])=>`<button type="button" data-m="${k}" class="${k===this.modo?'on':''}">${t}</button>`).join('')}</div>`:'';
+  $('#sn_md',this.el).innerHTML=linked?`<div class="modes" id="sn_modes">${[['carrito','Al carrito de la PC'],['consulta','Solo consultar']].map(([k,t])=>`<button type="button" data-m="${k}" class="${k===this.modo?'on':''}">${t}</button>`).join('')}</div>`:'';
   $$('#sn_modes button',this.el).forEach(b=>b.onclick=()=>{this.modo=b.dataset.m;$$('#sn_modes button',this.el).forEach(x=>x.classList.toggle('on',x===b));this.send({t:'mode',modo:this.modo});if(this.info){this.info.dev.modo=this.modo;LS.set('mk.linkinfo',this.info)}this.showLast()});
   $('#sn_t',this.el).onclick=async()=>{const ok=await Cam.torch(!(Cam.cur&&Cam.cur.torch));if(!ok)this.flash('Este celular no permite controlar la linterna desde el navegador')};
   $('#sn_m',this.el).onclick=()=>this.menu();this.status();this.showLast()},
@@ -1837,7 +1831,7 @@ const Scanner={el:null,tr:null,link:LS.get('mk.link',null),cat:new Map(),state:'
  showLast(r){const el=$('#sn_last',this.el);if(!el)return;
   if(!this.link){el.innerHTML=`<div class="nm">Vincula este celular</div><p class="muted" style="margin:6px 0 12px">En la computadora abre Merkaria → <b>Celulares escáner</b> → <b>Vincular celular</b> y apunta aquí al código QR que aparece.</p><div class="row"><label class="btn sm">${ic('cam')} Foto del QR<input type="file" accept="image/*" capture="environment" id="sn_f" class="hide"></label><button type="button" class="btn sm" id="sn_code">Escribir el código</button><button type="button" class="btn sm ghost" id="sn_back">Volver</button></div>`;
    $('#sn_code',el).onclick=()=>this.manual();$('#sn_back',el).onclick=()=>this.exit();$('#sn_f',el).onchange=e=>this.photo(e);return}
-  if(!r){el.innerHTML=`<div class="nm">Listo para escanear</div><p class="muted" style="margin:6px 0 10px">Apunta al QR de la etiqueta. ${this.modo==='carrito'?'Cada lectura se suma al carrito de la computadora.':this.modo==='venta'?'Cada lectura registra 1 unidad vendida.':'Solo muestra precio y stock.'}</p><label class="btn sm">${ic('cam')} Foto del QR<input type="file" accept="image/*" capture="environment" id="sn_f" class="hide"></label>`;$('#sn_f',el).onchange=e=>this.photo(e);return}
+  if(!r){el.innerHTML=`<div class="nm">Listo para escanear</div><p class="muted" style="margin:6px 0 10px">Apunta al QR de la etiqueta. ${this.modo==='carrito'?'Cada lectura se suma al carrito de la computadora.':'Solo muestra precio y stock.'}</p><label class="btn sm">${ic('cam')} Foto del QR<input type="file" accept="image/*" capture="environment" id="sn_f" class="hide"></label>`;$('#sn_f',el).onchange=e=>this.photo(e);return}
   el.innerHTML=`<div class="row between" style="align-items:flex-start;flex-wrap:nowrap"><div style="min-width:0;flex:1"><div class="nm"></div><div class="muted small" id="sn_meta"></div></div><div class="pr"></div></div><p style="margin:8px 0 0;font-weight:600" id="sn_msg"></p>${this.hist.length>1?`<p class="small muted" style="margin:8px 0 0">Antes: ${this.hist.slice(1,4).map(h=>esc(h)).join(' · ')}</p>`:''}`;
   $('.nm',el).textContent=r.nombre||r.code;$('.pr',el).textContent=r.precio!=null?money(r.precio):'';$('#sn_meta',el).textContent=[r.code,r.stock==null?'':r.stock<0?'servicio':'stock '+num(r.stock)].filter(Boolean).join(' · ');
   const msg=$('#sn_msg',el);msg.textContent=r.msg||'';msg.style.color=r.ok===false?'var(--bad)':r.ok?'var(--ok)':'var(--mut)'},
@@ -1863,11 +1857,11 @@ const Scanner={el:null,tr:null,link:LS.get('mk.link',null),cat:new Map(),state:'
  lost(){if(this.state==='denied')return;this.state=this.link?'lost':'off';this.status();clearTimeout(this._rt);if(this.link)this._rt=setTimeout(()=>this.connect(),4000)},
  onMsg(f,m){if(!m)return;
   if(m.t==='ok'){clearTimeout(this._hl);if(this._pairTok){this.link={kind:this._pairLink.kind,host:this._pairLink.host,token:this._pairTok};LS.set('mk.link',this.link);this._pairTok=null;beep(true)}
-   this.info={empresa:m.empresa,dev:m.dev,vend:m.vend,suc:m.suc};LS.set('mk.linkinfo',this.info);this.modo=m.dev?.modo||this.modo;if(m.cat){this.loadCat(m.cat);LS.set('mk.cat',{cat:m.cat,ts:Date.now()})}
+   this.info={empresa:m.empresa,dev:m.dev,vend:m.vend,suc:m.suc};LS.set('mk.linkinfo',this.info);this.modo=m.dev?.modo==='consulta'?'consulta':(m.dev?'carrito':this.modo);if(m.cat){this.loadCat(m.cat);LS.set('mk.cat',{cat:m.cat,ts:Date.now()})}
    this.state='on';this.render();for(const q of this.queue.splice(0))this.send(q);clearInterval(this._pi);this._pi=setInterval(()=>this.state==='on'&&this.send({t:'ping'}),5000);return}
   if(m.t==='denied'){clearTimeout(this._hl);this.state='denied';this._pairTok=null;if(this.link&&/ya no está autorizado|desvinculó|no está vinculado/.test(m.why||'')){this.link=null;LS.set('mk.link',null);this.render()}this.status();this.flash(m.why||'No autorizado');beep(false);return}
   if(m.t==='cat'&&Array.isArray(m.cat)){this.loadCat(m.cat);LS.set('mk.cat',{cat:m.cat,ts:Date.now()});return}
-  if(m.t==='mode'){this.modo=m.modo;return}
+  if(m.t==='mode'){this.modo=m.modo==='consulta'?'consulta':'carrito';return}
   if(m.t==='res'){const r=this.pend[m.n]||{};delete this.pend[m.n];const p=m.p||{};const o={code:r.code,nombre:p.nombre||r.nombre,precio:p.precio??r.precio,stock:p.stock??r.stock,ok:m.ok,msg:m.msg+(m.cart?` · ${num(m.cart.n)} art. · ${money(m.cart.total)}`:'')};if(m.n===this.n)this.showLast(o);if(!m.ok)beep(false);
    if(p.codigo){const c=this.cat.get(norm(p.codigo));if(c)c.stock=p.stock}}},
  async menu(){const a=await modal({title:'Escáner',body:`<p class="muted" style="margin-top:0">${esc(this.dev.nombre)}${this.dev.so?' · '+esc(this.dev.so):''}<br>Identificador ${esc(this.dev.id)}</p>`,actions:[...(this.link?[{label:'Desvincular este celular',cls:'danger',value:'unlink'}]:[]),{label:'Usar como panel',value:'panel'},{label:'Seguir escaneando',cls:'pri',value:null}]});
@@ -1923,11 +1917,11 @@ VIEWS.celulares={mount(v){
  $('#ce_add').onclick=()=>pairDlg();Host.start().catch(()=>{})},
  links(){const st=$('#ce_st');if(!st)return;const on=!!Host.tr;$('#ce_dot').className='dot '+(on?'on':Host.err?'off':'');st.textContent=on?`Esperando escaneos · ${Object.values(Host.conns).filter(c=>Date.now()-c.t<20000).length} celular(es) conectado(s)`:Host.err||'Conectando el enlace…';$('#ce_id').textContent=Host.id?'Enlace de este equipo: '+Host.id:'';this.refresh(true)},
  refresh(fromLinks){if(!fromLinks&&this.links)return this.links();const list=S.devices.filter(d=>d.host===Host.id||!Host.id);const others=S.devices.filter(d=>Host.id&&d.host!==Host.id);
-  const row=d=>{const on=Host.online(d.id);const l=Host.last[d.id];return `<tr style="${d.activo===false?'opacity:.5':''}"><td><div class="row" style="flex-wrap:nowrap;gap:10px"><span class="av">${ic('phone')}</span><div class="pname"><b>${esc(d.alias||d.nombre)}</b><small>${esc([d.alias?d.nombre:'',d.so,d.host!==Host.id?'vinculado a otra computadora':''].filter(Boolean).join(' · '))}</small></div></div></td><td>${esc(userName(d.uid)||'Quien use la PC')}</td><td>${esc({carrito:'Agrega al carrito de la PC',consulta:'Solo consulta',venta:'Venta directa'}[d.modo||'carrito'])}</td><td class="small">${on?'<span class="pill ok">conectado</span> ':''}${l?esc(l.nombre||l.code)+' · '+new Date(l.ts).toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit'}):d.ultimo?'Visto '+fdate(d.ultimo):''}</td><td class="act"><div class="row" style="gap:6px;flex-wrap:nowrap;justify-content:flex-end"><button class="btn sm" data-e="${esc(d.id)}">Editar</button><button class="btn sm danger" data-x="${esc(d.id)}">Desvincular</button></div></td></tr>`};
+  const row=d=>{const on=Host.online(d.id);const l=Host.last[d.id];return `<tr style="${d.activo===false?'opacity:.5':''}"><td><div class="row" style="flex-wrap:nowrap;gap:10px"><span class="av">${ic('phone')}</span><div class="pname"><b>${esc(d.alias||d.nombre)}</b><small>${esc([d.alias?d.nombre:'',d.so,d.host!==Host.id?'vinculado a otra computadora':''].filter(Boolean).join(' · '))}</small></div></div></td><td>${esc(userName(d.uid)||'Quien use la PC')}</td><td>${esc({carrito:'Agrega al carrito de la PC',consulta:'Solo consulta'}[d.modo==='consulta'?'consulta':'carrito'])}</td><td class="small">${on?'<span class="pill ok">conectado</span> ':''}${l?esc(l.nombre||l.code)+' · '+new Date(l.ts).toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit'}):d.ultimo?'Visto '+fdate(d.ultimo):''}</td><td class="act"><div class="row" style="gap:6px;flex-wrap:nowrap;justify-content:flex-end"><button class="btn sm" data-e="${esc(d.id)}">Editar</button><button class="btn sm danger" data-x="${esc(d.id)}">Desvincular</button></div></td></tr>`};
   $('#ce_b').innerHTML=[...list,...others].map(row).join('')||`<tr><td colspan="5"><div class="empty">${ic('phone')}<h3>Ningún celular vinculado</h3><p>Toca “Vincular celular” y apunta el celular al código que aparece.</p></div></td></tr>`;
   $$('#ce_b [data-x]').forEach(b=>b.onclick=async()=>{const d=S.devices.find(x=>x.id===b.dataset.x);if(!d)return;if(await confirmDlg('Desvincular celular',`${d.alias||d.nombre} dejará de enviar escaneos de inmediato.`,'Desvincular')){Host.kick(d.id);await API.delDevice(d.id);toast('Celular desvinculado','ok')}});
   $$('#ce_b [data-e]').forEach(b=>b.onclick=()=>editDevice(S.devices.find(x=>x.id===b.dataset.e)))}};
-const devFields=(d={})=>`<label class="f">¿Quién lo usará?<select id="pd_u"><option value="">Quien use la computadora</option>${S.users.filter(u=>u.activo!==false).map(u=>`<option value="${esc(u.id)}" ${d.uid===u.id?'selected':''}>${esc(u.nombre)}</option>`).join('')}</select></label><label class="f">Al escanear<select id="pd_m">${[['carrito','Agregar al carrito de la computadora'],['consulta','Solo consultar precio y stock'],['venta','Registrar venta directa de 1 unidad']].map(([k,t])=>`<option value="${k}" ${(d.modo||'carrito')===k?'selected':''}>${t}</option>`).join('')}</select></label>`;
+const devFields=(d={})=>`<label class="f">¿Quién lo usará?<select id="pd_u"><option value="">Quien use la computadora</option>${S.users.filter(u=>u.activo!==false).map(u=>`<option value="${esc(u.id)}" ${d.uid===u.id?'selected':''}>${esc(u.nombre)}</option>`).join('')}</select></label><label class="f">Al escanear<select id="pd_m">${[['carrito','Agregar al carrito de la computadora'],['consulta','Solo consultar precio y stock']].map(([k,t])=>`<option value="${k}" ${(d.modo==='consulta'?'consulta':'carrito')===k?'selected':''}>${t}</option>`).join('')}</select></label>`;
 async function pairDlg(){
  let P;try{P=await Host.openPair('', 'carrito')}catch(e){toast(e.message,'bad');return}
  let tm;const r=modal({title:'Vincular celular',body:`<div class="grid" style="grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:18px;align-items:center" id="pd_g"><div id="pd_q" style="background:#fff;border:1px solid var(--line);border-radius:16px;padding:10px"></div>
