@@ -305,6 +305,7 @@ td.num,th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-n
  <symbol id="i-phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></symbol>
  <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.6"/><path d="M16.5 14.2A5 5 0 0 1 21.5 19"/></symbol>
  <symbol id="i-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></symbol>
+ <symbol id="i-task" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8l1.5 1.5L12 7M8 14l1.5 1.5L12 13M14 8h3M14 14h3"/></symbol>
  <symbol id="i-cart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h3l2.6 12.2a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.1L21 8H6.2"/></symbol>
  <symbol id="i-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></symbol>
 </svg>
@@ -359,7 +360,7 @@ const ic=(id,cls='')=>`<svg class="${cls}" aria-hidden="true"><use href="#i-${id
 
 /* ================= estado ================= */
 const DEF_CFG={empresa:'Mi Negocio',ruc:'',direccion:'',telefono:'',email:'',iva:15,preciosConIva:true,prefijo:'PRD',seqProducto:1,estab:'001',pto:'001',seqFactura:1,seqOP:1,stockNegativo:false,margen:35,pie:'Gracias por su compra',canales:['Mostrador','WhatsApp','Redes sociales','Tienda online','Mayorista','Corporativo']};
-const S={mode:'init',products:[],sales:[],moves:[],orders:[],users:[],devices:[],provs:[],compras:[],cfg:{...DEF_CFG},cart:LS.get('sq.cart',[]),queue:LS.get('sq.queue',[]),suc:LS.get('sq.suc','principal'),view:'',freshSales:new Set()};
+const S={mode:'init',products:[],sales:[],moves:[],orders:[],users:[],devices:[],provs:[],compras:[],tasks:[],acts:[],negs:[],cfg:{...DEF_CFG},cart:LS.get('sq.cart',[]),queue:LS.get('sq.queue',[]),suc:LS.get('sq.suc','principal'),view:'',freshSales:new Set()};
 let DB=null,DL=null,SAMPLE=null,bc=null,salesReady=false;
 const AI=Object.assign({prov:IN_CLAUDE?'claude':'openai',keys:{},models:{openai:'gpt-5-mini',xai:'grok-4',anthropic:'claude-sonnet-5-5'}},LS.get('sq.ai',{}));
 const CF=Object.assign({apiKey:'',pos:'',proxy:''},LS.get('sq.contifico',{}));
@@ -393,10 +394,10 @@ const csvQ=x=>{let s=String(x??'');if(typeof x!=='number'&&/^[=+\-@\t\r]/.test(s
 
 /* ================= almacenamiento (local o en vivo) ================= */
 const Local={key:'sq.data.v1',
- load(){const d=LS.get(this.key,null)||{};S.products=d.products||[];S.sales=(d.sales||[]).sort((a,b)=>b.ts-a.ts);S.moves=d.moves||[];S.orders=(d.orders||[]).sort((a,b)=>b.ts-a.ts);S.users=d.users||[];S.devices=d.devices||[];S.provs=d.provs||[];S.compras=(d.compras||[]).sort((a,b)=>b.ts-a.ts);S.cfg={...DEF_CFG,...(d.cfg||{})};applySeed()},
+ load(){const d=LS.get(this.key,null)||{};S.products=d.products||[];S.sales=(d.sales||[]).sort((a,b)=>b.ts-a.ts);S.moves=d.moves||[];S.orders=(d.orders||[]).sort((a,b)=>b.ts-a.ts);S.users=d.users||[];S.devices=d.devices||[];S.provs=d.provs||[];S.compras=(d.compras||[]).sort((a,b)=>b.ts-a.ts);S.tasks=d.tasks||[];S.acts=(d.acts||[]).slice(-4000);S.negs=d.negs||[];S.cfg={...DEF_CFG,...(d.cfg||{})};applySeed()},
  // Recarga lo último guardado antes de cada cambio: evita que dos pestañas se pisen los datos
  fresh(){if(S.mode==='local')this.load()},
- persist(){try{localStorage.setItem(this.key,JSON.stringify({products:S.products,sales:S.sales,moves:S.moves,orders:S.orders,users:S.users,devices:S.devices,provs:S.provs,compras:S.compras,cfg:S.cfg}))}catch(e){toast('No se pudo guardar: el almacenamiento del navegador está lleno. Descarga un respaldo.','bad');throw new Error('Almacenamiento lleno')}try{bc&&bc.postMessage('sync')}catch(e){}}};
+ persist(){try{localStorage.setItem(this.key,JSON.stringify({products:S.products,sales:S.sales,moves:S.moves,orders:S.orders,users:S.users,devices:S.devices,provs:S.provs,compras:S.compras,tasks:S.tasks,acts:S.acts,negs:S.negs,cfg:S.cfg}))}catch(e){toast('No se pudo guardar: el almacenamiento del navegador está lleno. Descarga un respaldo.','bad');throw new Error('Almacenamiento lleno')}try{bc&&bc.postMessage('sync')}catch(e){}}};
 const upsert=(arr,o)=>{const i=arr.findIndex(x=>x.id===o.id);if(i>=0)arr[i]=o;else arr.push(o)};
 async function withLease(ref,fn){
  for(let i=0;i<10;i++){let r=null;try{r=await ref.acquire({holder:TAB,ttlMs:5000})}catch(e){return fn()}
@@ -424,6 +425,9 @@ const API={
   if(DB){const ref=DB.doc('config/empresa');return withLease(ref,async()=>{const s=await ref.get();const c={...DEF_CFG,...S.cfg,...(s.exists?s.data():{})};const n=Math.max(1,+c[field]||1);if(s.exists)await ref.update({[field]:n+1});else await ref.set(clean({...c,[field]:n+1}));return n})}
   Local.fresh();const n=Math.max(1,+S.cfg[field]||1);S.cfg[field]=n+1;Local.persist();changed();return n},
  async putProv(p){p.actualizado=Date.now();if(DB)await DB.doc('proveedores/'+p.id).set(clean(p));else{Local.fresh();upsert(S.provs,p);Local.persist();changed()}},
+ async putTask(t){t.actualizado=Date.now();if(DB)await DB.doc('tareas/'+t.id).set(clean(t));else{Local.fresh();upsert(S.tasks,t);Local.persist();changed()}},
+ async putAct(a){if(DB)await DB.doc('actividad/'+a.id).set(clean(a));else{Local.fresh();upsert(S.acts,a);if(S.acts.length>4000)S.acts=S.acts.slice(-4000);Local.persist();changed()}},
+ async putNeg(n){if(DB)await DB.doc('negociaciones/'+n.id).set(clean(n));else{Local.fresh();upsert(S.negs,n);Local.persist();changed()}},
  async putCompra(o){o.actualizado=Date.now();if(DB)await DB.doc('compras/'+o.id).set(clean(o));else{Local.fresh();upsert(S.compras,o);S.compras.sort((a,b)=>b.ts-a.ts);Local.persist();changed()}},
  async wipe(){if(DB){for(const p of S.products)await DB.doc('productos/'+p.id).delete();for(const v of S.sales)await DB.doc('ventas/'+v.id).delete();for(const m of S.moves)await DB.doc('movimientos/'+m.id).delete();for(const o of S.orders)await DB.doc('ordenes/'+o.id).delete();for(const o of S.compras)await DB.doc('compras/'+o.id).delete();await DB.doc('config/empresa').set(clean({...DEF_CFG}))}else{S.products=[];S.sales=[];S.moves=[];S.orders=[];S.compras=[];S.cfg={...DEF_CFG};Local.persist();changed()}}
 };
@@ -470,6 +474,9 @@ function subscribe(){
  DB.collection('cuentas').onSnapshot(s=>{S.users=s.docs.map(d=>({...d.data(),id:d.id}));if(!s.metadata.fromCache||S.users.length){const was=ACC.ready;ACC.ready=true;if(!was)accountsReady()}else changed();changed()},e=>{fail(e);if(!ACC.ready){ACC.ready=true;accountsReady()}});
  DB.collection('proveedores').onSnapshot(s=>{S.provs=s.docs.map(d=>({...d.data(),id:d.id}));changed()},fail);
  DB.collection('compras').orderBy('ts','desc').limit(800).onSnapshot(s=>{S.compras=s.docs.map(d=>({...d.data(),id:d.id}));changed()},fail);
+ DB.collection('tareas').onSnapshot(s=>{S.tasks=s.docs.map(d=>({...d.data(),id:d.id}));changed()},fail);
+ DB.collection('actividad').orderBy('ini','desc').limit(3000).onSnapshot(s=>{S.acts=s.docs.map(d=>({...d.data(),id:d.id}));changed()},fail);
+ DB.collection('negociaciones').onSnapshot(s=>{S.negs=s.docs.map(d=>({...d.data(),id:d.id}));changed()},fail);
  DB.collection('dispositivos').onSnapshot(s=>{S.devices=s.docs.map(d=>({...d.data(),id:d.id}));changed()},fail);
  DB.doc('config/empresa').onSnapshot(s=>{S.cfg={...DEF_CFG,...(s.exists?s.data():{})};changed()},fail);
 }
@@ -701,7 +708,7 @@ async function ingresoExistente(p,d){return serial(async()=>{
  await API.addMove({tipo:'ingreso',suc:sid,items:[{id:p.id,codigo:p.codigo,nombre:p.nombre,cant,costo:cu}],total:r2(cant*cu),proveedor:d.proveedor||'',nota:d.nota||''});
  return n;
 })}
-function registrarVenta(lines,meta={}){return serial(()=>_registrarVenta(lines,meta))}
+function registrarVenta(lines,meta={}){return serial(()=>_registrarVenta(lines,meta)).then(v=>{autoSelling(v);return v})}
 async function _registrarVenta(lines,meta){
  const suc=sucById(meta.suc)||curSuc();const sid=suc.id;
  const items=[];const need={};
@@ -943,7 +950,7 @@ async function cfFetch(path,opt={}){
 const cfDate=ts=>{const d=new Date(ts);return pad(d.getDate(),2)+'/'+pad(d.getMonth()+1,2)+'/'+d.getFullYear()};
 
 /* ================= vistas ================= */
-const NAV=[['panel','Panel','home'],['vender','Vender / Escanear','scan'],['ingreso','Ingreso de mercadería','in'],['compras','Compras y proveedores','cart'],['inventario','Inventario','box'],['produccion','Producción','prod'],['etiquetas','Etiquetas QR','qr'],['ventas','Ventas y caja','bill'],['movimientos','Movimientos (kardex)','list'],['sucursales','Sucursales y canales','store'],['cuentas','Cuentas y vendedores','users'],['celulares','Celulares escáner','phone'],['ia','IA y optimización','ai'],['integraciones','Integraciones API','plug'],['ajustes','Ajustes y respaldo','cog']];
+const NAV=[['panel','Panel','home'],['vender','Vender / Escanear','scan'],['ingreso','Ingreso de mercadería','in'],['compras','Compras y proveedores','cart'],['inventario','Inventario','box'],['tareas','Tareas y equipo','task'],['produccion','Producción','prod'],['etiquetas','Etiquetas QR','qr'],['ventas','Ventas y caja','bill'],['movimientos','Movimientos (kardex)','list'],['sucursales','Sucursales y canales','store'],['cuentas','Cuentas y vendedores','users'],['celulares','Celulares escáner','phone'],['ia','IA y optimización','ai'],['integraciones','Integraciones API','plug'],['ajustes','Ajustes y respaldo','cog']];
 $('#nav').innerHTML=NAV.map(([k,t,i])=>`<a href="#${k}" data-v="${k}">${ic(i)}<span>${t}</span></a>`).join('');
 $('#suc1').onclick=$('#suc2').onclick=()=>pickSuc();
 $('#moreBtn').onclick=()=>{const m=document.createElement('div');m.className='modal';m.innerHTML=`<div class="sheetmenu">${me()?`<div class="me" style="margin:0 0 8px"><span class="av">${esc(initials(me().nombre))}</span><div><b>${esc(me().nombre)}</b><small>${isPrincipal(me())?'Cuenta principal':'Vendedor'}</small></div></div>`:''}${NAV.filter(([k])=>can(VIEW_PERM[k])).map(([k,t,i])=>`<a href="#${k}">${ic(i)}${t}</a>`).join('')}${me()&&!(ACC.owner&&isPrincipal(me()))?`<a href="#" id="sm_out">${ic('out')}Cerrar sesión</a>`:''}</div>`;m.onclick=e=>{if(e.target.closest('#sm_out')){e.preventDefault();m.remove();logout();return}m.remove()};document.body.append(m)};
@@ -1513,7 +1520,7 @@ const gz=async(text)=>{if(!window.CompressionStream)return new Blob([text],{type
 async function readBackupBlob(blob){const buf=new Uint8Array(await blob.arrayBuffer());let text;
  if(buf[0]===0x1f&&buf[1]===0x8b){if(!window.DecompressionStream)throw new Error('Este navegador no puede abrir respaldos comprimidos');text=await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text()}else text=new TextDecoder().decode(buf);
  return JSON.parse(text)}
-const dumpData=()=>JSON.stringify({app:'Merkaria',v:3,fecha:new Date().toISOString(),cfg:S.cfg,products:S.products,sales:S.sales,moves:S.moves,orders:S.orders,users:S.users,devices:S.devices,provs:S.provs,compras:S.compras});
+const dumpData=()=>JSON.stringify({app:'Merkaria',v:3,fecha:new Date().toISOString(),cfg:S.cfg,products:S.products,sales:S.sales,moves:S.moves,orders:S.orders,users:S.users,devices:S.devices,provs:S.provs,compras:S.compras,tasks:S.tasks,acts:S.acts,negs:S.negs});
 async function restoreData(d,{silent=false}={}){
  if(!d||!['StockQR','Merkaria'].includes(d.app)||!Array.isArray(d.products))throw new Error('El archivo no es un respaldo de Merkaria');
  const okId=x=>x&&typeof x.id==='string'&&x.id.length<80;
@@ -1523,6 +1530,9 @@ async function restoreData(d,{silent=false}={}){
  for(const o of(d.orders||[]).filter(okId))if(Array.isArray(o.materiales))await API.putOrder(o);
  for(const u of(d.users||[]).filter(okId))if(u.nombre&&u.hash&&u.rol!=='principal')await API.putUser({...u,nombre:String(u.nombre).slice(0,40),rol:u.rol==='principal'?'principal':'vendedor'});
  for(const x of(d.devices||[]).filter(okId))if(x.tok)await API.putDevice(x);
+ for(const t of(d.tasks||[]).filter(okId))if(t.titulo)await API.putTask({...t,titulo:String(t.titulo).slice(0,100)});
+ for(const a of(d.acts||[]).filter(okId).slice(-4000))if(+a.ini)await API.putAct(a);
+ for(const n of(d.negs||[]).filter(okId))await API.putNeg(n);
  for(const x of(d.provs||[]).filter(okId))if(x.nombre)await API.putProv(x);
  for(const x of(d.compras||[]).filter(okId))if(Array.isArray(x.items)&&+x.ts)await API.putCompra(x);
  if(d.cfg&&typeof d.cfg==='object'){const c={...d.cfg};for(const k of Object.keys(c))if(/^seq/.test(k))c[k]=Math.max(+c[k]||1,+S.cfg[k]||1);await API.saveCfg(c)}
@@ -1661,7 +1671,7 @@ async function hashPin(pin,salt){needCrypto();const k=await crypto.subtle.import
  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:Uint8Array.from(atob(salt),c=>c.charCodeAt(0)),iterations:120000},k,256);return b64(bits)}
 async function sha(t){needCrypto();return b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(t))))}
 const PERMS={vender:'Vender y cobrar',ingreso:'Ingresar mercadería y etiquetas',produccion:'Producción',reportes:'Ver costos, reportes y anular ventas'};
-const VIEW_PERM={compras:'ingreso',panel:'reportes',vender:'vender',ingreso:'ingreso',inventario:null,produccion:'produccion',etiquetas:'ingreso',ventas:'vender',movimientos:'reportes',sucursales:'admin',ia:'reportes',integraciones:'admin',ajustes:'admin',cuentas:'admin',celulares:'admin'};
+const VIEW_PERM={tareas:null,compras:'ingreso',panel:'reportes',vender:'vender',ingreso:'ingreso',inventario:null,produccion:'produccion',etiquetas:'ingreso',ventas:'vender',movimientos:'reportes',sucursales:'admin',ia:'reportes',integraciones:'admin',ajustes:'admin',cuentas:'admin',celulares:'admin'};
 const ACC={owner:false,ready:false,session:LS.get('mk.session',null)};
 // Cuenta principal fija: la crea y administra Claude. No se puede crear ni cambiar desde la página.
 const SEED_PRINCIPAL={id:'principal',usuario:'mario',nombre:'Mario Escobar',rol:'principal',perm:{},salt:'sH0BheYkUmliriAZPewevg==',hash:'WfhYGuFQi8CiFdB3UKxHAi85VgOWDp1xrzEDZo62uIs=',activo:true,fija:true,creado:1764763200000};
@@ -1743,9 +1753,9 @@ const Gate={el:null,
   actions:[{label:'Cancelar',value:null},{label:'Cambiar contraseña',cls:'pri',run:async b=>{const c=$('#rc_c',b).value.trim().toUpperCase();if((await hashPin(c,u.recSalt))!==u.recHash)throw new Error('Código incorrecto');const p=$('#rc_p',b).value;validClave(p,'principal');const salt=randB64(16);return{salt,hash:await hashPin(p,salt)}}}]});
   if(r){await API.putUser({...u,...r});toast('Contraseña cambiada. Entra con la nueva.','ok')}}
 };
-function afterLogin(){renderNav();renderMe();const k=(location.hash||'').slice(1);if(!VIEWS[k]||!can(VIEW_PERM[k]))location.hash='#'+homeView();else route();Host.maybeStart()}
+function afterLogin(){renderNav();renderMe();turnoIn().catch(()=>{});ensureDaily().catch(()=>{});const k=(location.hash||'').slice(1);if(!VIEWS[k]||!can(VIEW_PERM[k]))location.hash='#'+homeView();else route();Host.maybeStart()}
 const homeView=()=>['panel','vender','inventario'].find(v=>can(VIEW_PERM[v]))||'inventario';
-function logout(){Cam.stop();setSession(null);S.cart=[];saveCart();renderMe();Gate.show()}
+async function logout(){Cam.stop();try{await turnoOut()}catch(e){}setSession(null);S.cart=[];saveCart();renderMe();Gate.show()}
 function renderMe(){const u=me();document.body.classList.toggle('nocost',!can('reportes'));const el=$('#me1');if(!el)return;
  el.innerHTML=u?`<span class="av">${esc(initials(u.nombre))}</span><div><b>${esc(u.nombre)}</b><small>${isPrincipal(u)?'Cuenta principal':'Vendedor'}</small></div>${ACC.owner&&isPrincipal(u)?'':`<button type="button" class="btn ghost icon-btn" id="me_out" title="Cerrar sesión" aria-label="Cerrar sesión">${ic('out')}</button>`}`:'';
  const o=$('#me_out');if(o)o.onclick=logout}
@@ -2080,6 +2090,136 @@ refresh(){
  <div class="card"><h2>Comparar precios por producto</h2>${comp.length?`<div class="tw"><table class="stack"><thead><tr><th>Producto</th><th>Último costo por proveedor</th></tr></thead><tbody>${comp.map(x=>`<tr><td><b>${esc(x.nombre)}</b></td><td class="small">${Object.values(x.ofs).sort((a,b)=>a.costo-b.costo).map((o,i)=>`${i===0?'<span class="pill ok">más barato</span> ':''}${esc(o.prov)}: <b>${money(o.costo)}</b> <span class="muted">(${fday(o.ts)})</span>`).join('<br>')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="muted" style="margin:0">Aparece cuando compras el mismo producto a dos o más proveedores.</p>'}</div>`;
 }};
 
+/* ================= tareas y actividad del equipo =================
+   Gerencia asigna tareas con horario; cada persona las inicia, pausa y termina con un toque.
+   Si no tiene tareas marca "Estoy vendiendo": se mide su tiempo de venta, las ventas que cierra
+   y los clientes que está negociando. Todo arma el recorrido del día sin escribir reportes. */
+const TTIPOS={ingreso:'Ingreso de mercadería',reposicion:'Reponer perchas',conteo:'Conteo de inventario',etiquetado:'Etiquetado',limpieza:'Orden y limpieza',entrega:'Entrega o despacho',otra:'Otra'};
+const TEST={pendiente:['Pendiente','n'],en_curso:['En curso','info'],pausada:['Pausada','warn'],hecha:['Hecha','ok'],cancelada:['Cancelada','bad']};
+const ACTN={venta:'Vendiendo',tarea:'En tarea',pausa:'En pausa'};
+const isBoss=()=>can('reportes');
+const hm=ts=>new Date(ts).toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit'});
+const durTxt=ms=>{const m=Math.max(0,Math.round(ms/60000)),h=Math.floor(m/60);return h?`${h} h ${pad(m%60,2)} min`:`${m} min`};
+const clockTxt=ms=>{const s=Math.max(0,Math.floor(ms/1000));return `${pad(Math.floor(s/3600),2)}:${pad(Math.floor(s/60)%60,2)}:${pad(s%60,2)}`};
+const spent=(ses=[],now=Date.now())=>(ses||[]).reduce((a,x)=>a+Math.max(0,(x.fin||now)-x.ini),0);
+const atTime=(day,hhmm)=>{if(!hhmm)return null;const[h,m]=hhmm.split(':').map(Number);const d=new Date(day+'T00:00');d.setHours(h||0,m||0,0,0);return d.getTime()};
+const openAct=uid=>S.acts.find(a=>a.uid===uid&&!a.fin&&a.tipo!=='turno')||null;
+const taskLate=t=>{if(t.estado==='hecha'||t.estado==='cancelada'||t.repetir)return false;if(t.fecha<dayKey(Date.now()))return true;const end=atTime(t.fecha,t.hasta);return !!end&&t.fecha===dayKey(Date.now())&&Date.now()>end};
+const tasksOf=(uid,day)=>S.tasks.filter(t=>!t.repetir&&t.uid===uid&&(t.fecha===day||(day===dayKey(Date.now())&&t.fecha<day&&!['hecha','cancelada'].includes(t.estado)))).sort((a,b)=>(a.desde||'99').localeCompare(b.desde||'99'));
+const actsOf=(uid,day)=>S.acts.filter(a=>a.uid===uid&&dayKey(a.ini)===day);
+function dayStats(uid,day){const now=Date.now();const acts=actsOf(uid,day);const sum=t=>acts.filter(a=>a.tipo===t).reduce((x,a)=>x+Math.max(0,(a.fin||now)-a.ini),0);
+ const sales=S.sales.filter(v=>v.estado!=='anulada'&&v.vend?.id===uid&&dayKey(v.ts)===day);const ts=tasksOf(uid,day);
+ const turno=acts.filter(a=>a.tipo==='turno');return{venta:sum('venta'),tarea:sum('tarea'),pausa:sum('pausa'),nVentas:sales.length,total:r2(sales.reduce((a,v)=>a+v.total,0)),sales,tasks:ts,hechas:ts.filter(t=>t.estado==='hecha').length,atrasadas:ts.filter(taskLate).length,entrada:turno.length?Math.min(...turno.map(a=>a.ini)):null,salida:turno.length&&turno.every(a=>a.fin)?Math.max(...turno.map(a=>a.fin)):null,negs:S.negs.filter(n=>n.uid===uid&&n.estado==='negociando')}}
+const sigOf=u=>({uid:u.id,nombre:u.nombre});
+// Cierra la actividad abierta de la persona (y pausa su tarea si estaba en una)
+async function closeOpen(uid,now=Date.now()){const a=openAct(uid);if(!a)return;await API.putAct({...a,fin:now});
+ if(a.tipo==='tarea'&&a.taskId){const t=S.tasks.find(x=>x.id===a.taskId);if(t&&t.estado==='en_curso'){const ses=(t.sesiones||[]).map((s,i,arr)=>i===arr.length-1&&!s.fin?{...s,fin:now}:s);await API.putTask({...t,estado:'pausada',sesiones:ses})}}}
+async function startAct(tipo,extra={}){const u=me();if(!u)return;return serial(async()=>{const cur=openAct(u.id);if(cur&&cur.tipo===tipo&&cur.taskId===extra.taskId)return cur;await closeOpen(u.id);const a={id:uid('a_'),...sigOf(u),tipo,ini:Date.now(),suc:curSuc().id,...extra};await API.putAct(a);return a})}
+async function stopAct(){const u=me();if(!u)return;return serial(()=>closeOpen(u.id))}
+async function taskStart(t){const u=me();if(!u)return;if(t.uid&&t.uid!==u.id&&!isBoss())throw new Error('Esta tarea es de otra persona');
+ return serial(async()=>{await closeOpen(u.id);t=S.tasks.find(x=>x.id===t.id)||t;if(t.estado==='hecha'||t.estado==='cancelada')throw new Error('La tarea ya está cerrada');const now=Date.now();
+  await API.putTask({...t,estado:'en_curso',inicio:t.inicio||now,sesiones:[...(t.sesiones||[]),{ini:now}],quien:sigOf(u)});await API.putAct({id:uid('a_'),...sigOf(u),tipo:'tarea',taskId:t.id,titulo:t.titulo,ini:now,suc:t.suc||curSuc().id})})}
+async function taskPause(t){const u=me();if(!u)return;return serial(()=>closeOpen(u.id))}
+async function taskFinish(t,nota=''){const u=me();if(!u)return;return serial(async()=>{const a=openAct(u.id);const now=Date.now();if(a&&a.taskId===t.id)await API.putAct({...a,fin:now});t=S.tasks.find(x=>x.id===t.id)||t;
+ const ses=(t.sesiones||[]).map((s,i,arr)=>i===arr.length-1&&!s.fin?{...s,fin:now}:s);await API.putTask({...t,estado:'hecha',fin:now,sesiones:ses,cierre:String(nota||'').slice(0,200),quien:sigOf(u)})})}
+// Tareas que se repiten cada día: crea la de hoy una sola vez (id fijo por día)
+async function ensureDaily(){const day=dayKey(Date.now());for(const tp of S.tasks.filter(t=>t.repetir==='diario'&&t.activa!==false&&t.fecha<=day)){const id=tp.id+'_'+day;if(S.tasks.some(t=>t.id===id))continue;
+ await API.putTask({id,tpl:tp.id,titulo:tp.titulo,tipo:tp.tipo,uid:tp.uid,nombre:tp.nombre,suc:tp.suc,fecha:day,desde:tp.desde,hasta:tp.hasta,nota:tp.nota,estado:'pendiente',sesiones:[],creado:Date.now(),por:tp.por})}}
+// Turno: entrada al iniciar sesión, salida al cerrarla
+async function turnoIn(){const u=me();if(!u)return;const day=dayKey(Date.now());if(S.acts.some(a=>a.uid===u.id&&a.tipo==='turno'&&!a.fin&&dayKey(a.ini)===day))return;await API.putAct({id:uid('a_'),...sigOf(u),tipo:'turno',ini:Date.now(),suc:curSuc().id})}
+async function turnoOut(){const u=me();if(!u)return;const now=Date.now();await closeOpen(u.id,now);for(const a of S.acts.filter(a=>a.uid===u.id&&a.tipo==='turno'&&!a.fin))await API.putAct({...a,fin:now})}
+// Una venta registrada sin actividad abierta inicia sola el tiempo de venta
+function autoSelling(v){try{const u=me();if(u&&v&&v.vend?.id===u.id&&!openAct(u.id))startAct('venta',{auto:true}).catch(()=>{})}catch(e){}}
+let tdTimer=0;
+const TD={tab:null,day:null};
+
+VIEWS.tareas={mount(v){const boss=isBoss();if(TD.uid!==me()?.id){TD.uid=me()?.id;TD.tab=null;TD.day=null}if(!TD.tab||(!boss&&TD.tab!=='mi'))TD.tab=boss?'equipo':'mi';TD.day=TD.day||dayKey(Date.now());
+ v.innerHTML=`<div class="row between"><div><h1>Tareas y equipo</h1><p class="sub">${boss?'Asigna tareas con horario y mira en vivo qué hace cada persona, cuánto vende y su recorrido del día.':'Inicia y termina tus tareas con un toque. Si no tienes tareas, marca “Estoy vendiendo”.'}</p></div>${boss?`<button class="btn pri" id="td_new">${ic('plus')} Nueva tarea</button>`:''}</div>
+ ${boss?`<div class="row" style="margin-bottom:14px"><div class="seg" id="td_tabs"><button type="button" data-t="equipo">Equipo en vivo</button><button type="button" data-t="lista">Tareas asignadas</button><button type="button" data-t="mi">Mi día</button></div><input type="date" id="td_day" value="${esc(TD.day)}" style="width:auto" aria-label="Día"></div>`:''}
+ <div id="td_body"></div>`;
+ if(boss){$$('#td_tabs button').forEach(b=>b.onclick=()=>{TD.tab=b.dataset.t;this.refresh()});$('#td_new').onclick=()=>editTask(null);$('#td_day').onchange=e=>{TD.day=e.target.value||dayKey(Date.now());this.refresh()}}
+ ensureDaily().catch(()=>{});clearInterval(tdTimer);tdTimer=setInterval(()=>$$('[data-clock]').forEach(el=>{el.textContent=clockTxt(Date.now()-(+el.dataset.clock))}),1000)},
+ leave(){clearInterval(tdTimer)},
+ refresh(){const el=$('#td_body');if(!el||!me())return;if(document.activeElement&&el.contains(document.activeElement)&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
+  $$('#td_tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===TD.tab));
+  if(TD.tab==='equipo')return this.equipo(el);if(TD.tab==='lista')return this.lista(el);return this.mi(el)},
+ // ---------- Mi día (cada persona) ----------
+ mi(el){const u=me();const day=dayKey(Date.now());const a=openAct(u.id);const st=dayStats(u.id,day);
+  const stateTxt=a?(a.tipo==='tarea'?'En tarea: '+(a.titulo||''):ACTN[a.tipo]):'Sin actividad';
+  const sesSales=a&&a.tipo==='venta'?S.sales.filter(v=>v.estado!=='anulada'&&v.vend?.id===u.id&&v.ts>=a.ini):[];
+  el.innerHTML=`<div class="grid g2" style="align-items:start"><div class="grid">
+   <div class="card" style="background:${a?.tipo==='venta'?'var(--tagSoft)':a?.tipo==='tarea'?'var(--infobg)':'var(--card)'}"><div class="row between"><div><div class="muted small">Ahora</div><div style="font-size:22px;font-weight:700" id="td_state"></div></div>${a?`<b style="font-size:28px;font-variant-numeric:tabular-nums" data-clock="${a.ini}">${clockTxt(Date.now()-a.ini)}</b>`:''}</div>
+    <div class="row" style="margin-top:14px">${a?.tipo!=='venta'?`<button class="btn scanb big" id="td_sell" style="flex:1 1 160px">${ic('scan')} Estoy vendiendo</button>`:''}${a&&a.tipo!=='pausa'?`<button class="btn big" id="td_pause" style="flex:1 1 120px">Pausa</button>`:''}${a?`<button class="btn big" id="td_stop" style="flex:1 1 120px">Terminar actividad</button>`:''}</div></div>
+   ${a?.tipo==='venta'?`<div class="card"><div class="row between"><h2 style="margin:0">Esta sesión de venta</h2><button class="btn sm" id="td_neg">${ic('plus')} Cliente negociando</button></div>
+    <div class="split" style="margin:12px 0"><div class="mini"><span>Ventas cerradas</span><b>${sesSales.length}</b></div><div class="mini"><span>Total</span><b>${money(sesSales.reduce((x,v)=>x+v.total,0))}</b></div></div>
+    <div class="list">${sesSales.slice(0,6).map(v=>`<div class="li"><div class="grow"><b>${money(v.total)}</b> <span class="muted small">· ${esc(v.numero)} · ${hm(v.ts)}</span></div><span class="pill ok">cerrada</span></div>`).join('')}</div>
+    <h3 style="margin:12px 0 4px">Negociando</h3><div class="list" id="td_negs"></div></div>`:''}
+   <div class="card"><h2>Mi resumen de hoy</h2><div class="split"><div class="mini"><span>Entrada</span><b>${st.entrada?hm(st.entrada):'—'}</b></div><div class="mini"><span>Vendiendo</span><b>${durTxt(st.venta)}</b></div><div class="mini"><span>En tareas</span><b>${durTxt(st.tarea)}</b></div><div class="mini"><span>Ventas</span><b>${st.nVentas} · ${money(st.total)}</b></div></div></div></div>
+   <div class="card"><div class="row between"><h2 style="margin:0">Mis tareas de hoy</h2><span class="pill n">${st.hechas}/${st.tasks.length} hechas</span></div><div class="list" id="td_my" style="margin-top:8px"></div></div></div>`;
+  $('#td_state').textContent=stateTxt;
+  const run=(fn,msg)=>async()=>{try{await fn();if(msg)toast(msg,'ok')}catch(e){toast(e.message,'bad')}};
+  const b1=$('#td_sell');if(b1)b1.onclick=run(()=>startAct('venta'),'Tiempo de venta iniciado');const b2=$('#td_pause');if(b2)b2.onclick=run(()=>startAct('pausa'),'En pausa');const b3=$('#td_stop');if(b3)b3.onclick=run(()=>stopAct(),'Actividad terminada');
+  const nb=$('#td_neg');if(nb)nb.onclick=()=>editNeg(null);
+  const ng=$('#td_negs');if(ng){const list=st.negs;ng.innerHTML=list.map(n=>`<div class="li"><div class="grow"><b></b><div class="small muted"></div></div><button class="btn sm" data-nc="${esc(n.id)}">Cerró venta</button><button class="btn sm ghost danger" data-nl="${esc(n.id)}">No compró</button></div>`).join('')||'<p class="muted small" style="margin:4px 0">Anota aquí al cliente que está decidiendo, para no perderlo.</p>';
+   $$('.li',ng).forEach((row,i)=>{const n=list[i];$('b',row).textContent=n.cliente||'Cliente';$('.small',row).textContent=[n.detalle,n.monto?money(n.monto):'','desde '+hm(n.ts)].filter(Boolean).join(' · ')});
+   $$('[data-nc]',ng).forEach(b=>b.onclick=run(()=>closeNeg(b.dataset.nc,'cerrada'),'Venta cerrada'));$$('[data-nl]',ng).forEach(b=>b.onclick=run(()=>closeNeg(b.dataset.nl,'perdida'),'Registrado'))}
+  this.taskRows($('#td_my'),st.tasks,true)},
+ taskRows(box,list,mine){const a=me()?openAct(me().id):null;
+  box.innerHTML=list.map(t=>{const st=TEST[t.estado]||TEST.pendiente;const late=taskLate(t);const live=a&&a.taskId===t.id;
+   return `<div class="li" style="align-items:flex-start"><div class="grow"><b data-tt></b><div class="small muted">${esc(TTIPOS[t.tipo]||'Tarea')}${t.desde?` · ${esc(t.desde)}${t.hasta?'–'+esc(t.hasta):''}`:''}${!mine&&t.nombre?' · '+esc(t.nombre):''}${t.fecha!==dayKey(Date.now())?' · del '+esc(fday(t.fecha+'T12:00')):''}</div>${t.nota?`<div class="small" data-tn style="margin-top:2px"></div>`:''}
+    <div class="row" style="gap:6px;margin-top:6px"><span class="pill ${st[1]}">${st[0]}</span>${late?'<span class="pill bad">atrasada</span>':''}${spent(t.sesiones)?`<span class="small muted">${live?`<b data-clock="${Date.now()-spent(t.sesiones)}">${clockTxt(spent(t.sesiones))}</b>`:durTxt(spent(t.sesiones))}</span>`:''}</div></div>
+    <div class="row" style="gap:6px;flex-wrap:nowrap">${mine&&!['hecha','cancelada'].includes(t.estado)?(live?`<button class="btn sm" data-tp="${esc(t.id)}">Pausar</button><button class="btn sm pri" data-tf="${esc(t.id)}">Terminar</button>`:`<button class="btn sm pri" data-ts="${esc(t.id)}">${t.estado==='pausada'?'Seguir':'Iniciar'}</button>`):''}${!mine&&isBoss()?`<button class="btn sm" data-te="${esc(t.id)}">Editar</button>`:''}</div></div>`}).join('')||`<div class="empty" style="padding:24px 10px">${ic('list')}<p style="margin:0">${mine?'No tienes tareas asignadas hoy. Si estás atendiendo, toca “Estoy vendiendo”.':'Sin tareas para este día.'}</p></div>`;
+  $$('[data-tt]',box).forEach((b,i)=>b.textContent=list[i].titulo);$$('[data-tn]',box).forEach(n=>{const i=$$('.li',box).indexOf(n.closest('.li'));n.textContent=list[i].nota});
+  const T=id=>S.tasks.find(x=>x.id===id);const run=(fn,msg)=>async()=>{try{await fn();toast(msg,'ok')}catch(e){toast(e.message,'bad')}};
+  $$('[data-ts]',box).forEach(b=>b.onclick=run(()=>taskStart(T(b.dataset.ts)),'Tarea iniciada'));$$('[data-tp]',box).forEach(b=>b.onclick=run(()=>taskPause(T(b.dataset.tp)),'Tarea en pausa'));
+  $$('[data-tf]',box).forEach(b=>b.onclick=async()=>{const t=T(b.dataset.tf);const r=await modal({title:'Terminar tarea',body:`<p style="margin-top:0"><b></b></p><label class="f">Comentario (opcional)<input type="text" id="tf_n" maxlength="200" placeholder="Ej. Faltaron 5 cuadernos en la caja"></label>`,onMount:bd=>{$('b',bd).textContent=t.titulo},actions:[{label:'Cancelar',value:null},{label:'Terminar',cls:'pri',run:bd=>({n:$('#tf_n',bd).value.trim()})}]});if(r){try{await taskFinish(t,r.n);toast('Tarea terminada','ok')}catch(e){toast(e.message,'bad')}}});
+  $$('[data-te]',box).forEach(b=>b.onclick=()=>editTask(T(b.dataset.te)))},
+ // ---------- Equipo en vivo (gerencia) ----------
+ equipo(el){const day=TD.day;const today=day===dayKey(Date.now());const people=S.users.filter(u=>u.activo!==false&&(!isPrincipal(u)||S.acts.some(a=>a.uid===u.id)));
+  el.innerHTML=`<div class="grid g3" id="td_people">${people.map(u=>{const st=dayStats(u.id,day);const a=today?openAct(u.id):null;const col=a?.tipo==='venta'?'var(--tag)':a?.tipo==='tarea'?'var(--info)':a?.tipo==='pausa'?'var(--line2)':'transparent';
+   return `<div class="card" style="border-top:4px solid ${col}"><div class="row" style="gap:10px;flex-wrap:nowrap"><span class="av">${esc(initials(u.nombre))}</span><div class="grow" style="min-width:0"><b>${esc(u.nombre)}</b><div class="small muted" data-st="${esc(u.id)}"></div></div>${a?`<b style="font-variant-numeric:tabular-nums" data-clock="${a.ini}">${clockTxt(Date.now()-a.ini)}</b>`:''}</div>
+    <div class="split" style="margin-top:12px"><div class="mini"><span>Ventas</span><b>${st.nVentas} · ${money(st.total)}</b></div><div class="mini"><span>Vendiendo</span><b>${durTxt(st.venta)}</b></div><div class="mini"><span>Tareas</span><b>${st.hechas}/${st.tasks.length}${st.atrasadas?` <span class="pill bad" style="font-size:11px">${st.atrasadas} atrasada${st.atrasadas>1?'s':''}</span>`:''}</b></div><div class="mini"><span>Negociando</span><b>${st.negs.length}</b></div></div>
+    <div class="row between" style="margin-top:10px"><span class="small muted">Entrada ${st.entrada?hm(st.entrada):'—'}${st.salida?' · salida '+hm(st.salida):''}</span><button class="btn sm" data-rec="${esc(u.id)}">Ver recorrido</button></div></div>`}).join('')||`<div class="card"><p class="muted" style="margin:0">Crea cuentas para tu personal en “Cuentas y vendedores”.</p></div>`}</div>`;
+  for(const u of people){const s=$(`[data-st="${CSS.escape(u.id)}"]`,el);if(!s)continue;const a=today?openAct(u.id):null;s.textContent=a?(a.tipo==='tarea'?'En tarea: '+(a.titulo||''):ACTN[a.tipo]+(a.auto?' (inició con una venta)':'')):today?(S.acts.some(x=>x.uid===u.id&&x.tipo==='turno'&&!x.fin)?'Conectado, sin actividad':'Fuera de turno'):'Resumen del día'}
+  $$('[data-rec]',el).forEach(b=>b.onclick=()=>recorrido(S.users.find(u=>u.id===b.dataset.rec),day))},
+ // ---------- Tareas asignadas (gerencia) ----------
+ lista(el){const day=TD.day;const list=S.tasks.filter(t=>!t.repetir&&(t.fecha===day||(day===dayKey(Date.now())&&t.fecha<day&&!['hecha','cancelada'].includes(t.estado)))).sort((a,b)=>(a.desde||'99').localeCompare(b.desde||'99'));const tpls=S.tasks.filter(t=>t.repetir&&t.activa!==false);
+  el.innerHTML=`<div class="card"><div class="row between"><h2 style="margin:0">Tareas del ${esc(fday(day+'T12:00'))}</h2><span class="pill n">${list.filter(t=>t.estado==='hecha').length}/${list.length} hechas</span></div><div class="list" id="td_all" style="margin-top:8px"></div></div>
+   <div class="card" style="margin-top:14px"><h2>Se repiten cada día</h2><div class="list" id="td_tpl"></div></div>`;
+  this.taskRows($('#td_all'),list,false);
+  const tb=$('#td_tpl');tb.innerHTML=tpls.map(t=>`<div class="li"><div class="grow"><b></b><div class="small muted">${esc(TTIPOS[t.tipo]||'Tarea')}${t.desde?' · '+esc(t.desde)+(t.hasta?'–'+esc(t.hasta):''):''} · ${esc(t.nombre||'Sin asignar')}</div></div><button class="btn sm" data-te="${esc(t.id)}">Editar</button></div>`).join('')||'<p class="muted small" style="margin:0">Ej. “Abrir caja y revisar perchas” todos los días a las 8:00. Créala con “Nueva tarea” y marca “Repetir cada día”.</p>';
+  $$('b',tb).forEach((b,i)=>b.textContent=tpls[i].titulo);$$('[data-te]',tb).forEach(b=>b.onclick=()=>editTask(S.tasks.find(x=>x.id===b.dataset.te)))}
+};
+async function editTask(t){const isNew=!t;const staff=S.users.filter(u=>u.activo!==false);const day=TD.day||dayKey(Date.now());
+ const r=await modal({title:isNew?'Nueva tarea':'Editar tarea',body:`<div class="fields"><label class="f full">Qué hay que hacer *<input type="text" id="te_t" maxlength="100" placeholder="Ej. Ingresar la mercadería del proveedor de útiles"></label>
+  <label class="f">Tipo<select id="te_k">${Object.entries(TTIPOS).map(([k,v])=>`<option value="${k}" ${k===(t?.tipo||'ingreso')?'selected':''}>${v}</option>`).join('')}</select></label>
+  <label class="f">Persona *<select id="te_u"><option value="">Elige…</option>${staff.map(u=>`<option value="${esc(u.id)}" ${u.id===t?.uid?'selected':''}>${esc(u.nombre)}</option>`).join('')}</select></label>
+  <label class="f">Día<input type="date" id="te_d" value="${esc(t?.fecha||day)}"></label><div class="fields" style="padding:0;grid-template-columns:1fr 1fr"><label class="f">Desde<input type="time" id="te_a" value="${esc(t?.desde||'')}"></label><label class="f">Hasta<input type="time" id="te_b" value="${esc(t?.hasta||'')}"></label></div>
+  <label class="f full">Indicaciones<input type="text" id="te_n" maxlength="200" placeholder="Ej. Revisar que lleguen 3 cajas y etiquetar todo"></label>
+  ${!t||t.repetir||!t.tpl?`<label class="chk full"><input type="checkbox" id="te_r" ${t?.repetir?'checked':''}> Repetir cada día (apertura, cierre, limpieza…)</label>`:''}</div>`,
+  onMount:b=>{$('#te_t',b).value=t?.titulo||''},
+  actions:[...(!isNew?[{label:t.repetir?'Dejar de repetir':'Cancelar tarea',cls:'danger',value:'del'}]:[]),{label:'Cerrar',value:null},{label:isNew?'Crear tarea':'Guardar',cls:'pri',run:b=>{const titulo=$('#te_t',b).value.trim();const uidv=$('#te_u',b).value;if(titulo.length<3)throw new Error('Escribe qué hay que hacer');if(!uidv)throw new Error('Elige a la persona');
+   const a=$('#te_a',b).value,h=$('#te_b',b).value;if(a&&h&&h<=a)throw new Error('La hora final debe ser después de la inicial');const u=S.users.find(x=>x.id===uidv);
+   return{titulo,tipo:$('#te_k',b).value,uid:uidv,nombre:u?.nombre||'',fecha:$('#te_d',b).value||day,desde:a,hasta:h,nota:$('#te_n',b).value.trim(),repetir:$('#te_r',b)?.checked?'diario':''}}}]});
+ if(!r)return;
+ try{if(r==='del'){await API.putTask(t.repetir?{...t,activa:false}:{...t,estado:'cancelada'});toast(t.repetir?'Ya no se repetirá':'Tarea cancelada');return}
+  if(isNew){await API.putTask({id:uid('t_'),...r,suc:curSuc().id,estado:'pendiente',sesiones:[],creado:Date.now(),por:meSig()});if(r.repetir)await ensureDaily();toast(r.repetir?'Tarea diaria creada':'Tarea asignada a '+r.nombre,'ok')}
+  else{await API.putTask({...t,...r});toast('Tarea actualizada','ok')}}catch(e){toast(e.message,'bad')}}
+async function editNeg(){const u=me();const r=await modal({title:'Cliente negociando',body:`<div class="fields"><label class="f">Cliente<input type="text" id="ng_c" maxlength="60" placeholder="Ej. Señora del colegio"></label><label class="f">Monto aproximado (USD)<input type="number" step="0.01" min="0" id="ng_m" inputmode="decimal"></label><label class="f full">Qué busca<input type="text" id="ng_d" maxlength="120" placeholder="Ej. 30 cuadernos y mochilas, pide descuento"></label></div>`,
+ actions:[{label:'Cancelar',value:null},{label:'Guardar',cls:'pri',run:b=>{const c=$('#ng_c',b).value.trim(),d=$('#ng_d',b).value.trim();if(!c&&!d)throw new Error('Escribe el cliente o qué busca');return{cliente:c,detalle:d,monto:r2(Math.max(0,+$('#ng_m',b).value||0))}}}]});
+ if(r){await API.putNeg({id:uid('n_'),...sigOf(u),...r,ts:Date.now(),estado:'negociando',suc:curSuc().id});toast('Cliente anotado','ok')}}
+async function closeNeg(id,estado){const n=S.negs.find(x=>x.id===id);if(!n)return;const v=estado==='cerrada'?S.sales.find(s=>s.vend?.id===n.uid&&s.ts>=n.ts&&s.estado!=='anulada'):null;await API.putNeg({...n,estado,cierre:Date.now(),venta:v?.numero||''})}
+async function recorrido(u,day){if(!u)return;const st=dayStats(u.id,day);const ev=[];
+ for(const a of actsOf(u.id,day)){if(a.tipo==='turno'){ev.push([a.ini,'Entrada','',null]);if(a.fin)ev.push([a.fin,'Salida','',null])}else ev.push([a.ini,a.tipo==='tarea'?'Tarea: '+(a.titulo||''):ACTN[a.tipo]+(a.auto?' (empezó con una venta)':''),(a.fin?hm(a.fin):'ahora')+' · '+durTxt((a.fin||Date.now())-a.ini),a.tipo])}
+ for(const v of st.sales)ev.push([v.ts,'Venta '+money(v.total),v.numero+' · '+v.items.reduce((x,i)=>x+i.cant,0)+' u','sale']);
+ for(const t of st.tasks.filter(t=>t.estado==='hecha'&&dayKey(t.fin)===day))ev.push([t.fin,'Terminó: '+t.titulo,t.cierre||'','done']);
+ for(const m of S.moves.filter(m=>m.por?.id===u.id&&dayKey(m.ts)===day&&m.tipo!=='venta'))ev.push([m.ts,'Kardex: '+m.tipo,(m.items||[]).map(i=>num(i.cant)+' '+i.nombre).slice(0,2).join(', '),'mv']);
+ for(const n of S.negs.filter(n=>n.uid===u.id&&dayKey(n.ts)===day))ev.push([n.ts,'Negociando: '+(n.cliente||'cliente'),[n.detalle,n.estado==='cerrada'?'cerró venta':n.estado==='perdida'?'no compró':'abierta'].filter(Boolean).join(' · '),'neg']);
+ ev.sort((a,b)=>a[0]-b[0]);const dot={venta:'var(--tag)',tarea:'var(--info)',pausa:'var(--line2)',sale:'var(--pri)',done:'var(--pri)',mv:'var(--mut)',neg:'var(--warn)'};
+ await modal({title:'Recorrido de '+u.nombre,wide:true,body:`<div class="split" style="margin-bottom:14px"><div class="mini"><span>Vendiendo</span><b>${durTxt(st.venta)}</b></div><div class="mini"><span>En tareas</span><b>${durTxt(st.tarea)}</b></div><div class="mini"><span>Pausas</span><b>${durTxt(st.pausa)}</b></div><div class="mini"><span>Ventas</span><b>${st.nVentas} · ${money(st.total)}</b></div></div>
+  <div class="list" id="rc_l">${ev.map(e=>`<div class="li" style="align-items:flex-start"><b style="width:52px;flex:none;font-variant-numeric:tabular-nums">${hm(e[0])}</b><span style="width:10px;height:10px;border-radius:50%;margin-top:7px;flex:none;background:${dot[e[3]]||'var(--ink)'}"></span><div class="grow"><b></b><div class="small muted"></div></div></div>`).join('')||'<p class="muted">Sin actividad registrada este día.</p>'}</div>`,
+  onMount:b=>{$$('#rc_l .li',b).forEach((row,i)=>{$('.grow b',row).textContent=ev[i][1];$('.grow .small',row).textContent=ev[i][2]})},actions:[{label:'Cerrar',cls:'pri',value:null}]})}
+
 /* ================= router ================= */
 function route(){
  if(Scanner.el)return;if(!me()){if(ACC.ready)Gate.show();return}
@@ -2094,7 +2234,7 @@ addEventListener('pagehide',()=>camStop());
 document.addEventListener('visibilitychange',()=>{if(document.hidden)camStop()});
 window.addEventListener('load',()=>{if(S.view==='etiquetas')changed()});
 boot();
-window.__SQ={makeUser,setSession,afterLogin,Host,Scanner,Gate,ACC,me,can,hashPin,detectDevice,parseLink,addToCart,S,API,registrarVenta,anularVenta,ingresoNuevo,ingresoExistente,onCode,labelsPdf,salePdf,calcTotals,analysis,crearOrden,iniciarOrden,terminarOrden,anularOrden,stockIn,maxProducible,restoreData,dumpData,curSuc,SUCS,Drive,storageInfo,archiveOld};
+window.__SQ={taskStart,taskPause,taskFinish,startAct,stopAct,openAct,dayStats,ensureDaily,editTask,makeUser,setSession,afterLogin,Host,Scanner,Gate,ACC,me,can,hashPin,detectDevice,parseLink,addToCart,S,API,registrarVenta,anularVenta,ingresoNuevo,ingresoExistente,onCode,labelsPdf,salePdf,calcTotals,analysis,crearOrden,iniciarOrden,terminarOrden,anularOrden,stockIn,maxProducible,restoreData,dumpData,curSuc,SUCS,Drive,storageInfo,archiveOld};
 }
 </script>
 </body>
