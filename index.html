@@ -1683,7 +1683,7 @@ function can(p){const u=me();if(!u)return false;if(isPrincipal(u))return true;if
 const meSig=()=>{const u=me();return u?{id:u.id,nombre:u.nombre}:null};
 const initials=n=>String(n||'?').trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase();
 const userName=id=>S.users.find(u=>u.id===id)?.nombre||'';
-function setSession(u){ACC.session=u?{uid:u.id,at:Date.now()}:null;LS.set('mk.session',ACC.session);if(u&&u.suc&&sucById(u.suc)){S.suc=u.suc;LS.set('sq.suc',u.suc)}}
+function setSession(u){const prev=ACC.session?.uid||ACC.lockedUid;if(u)ACC.lockedUid=null;if(prev&&u&&prev!==u.id&&typeof closeUser==='function')serial(()=>closeUser(prev)).catch(()=>{});ACC.session=u?{uid:u.id,at:Date.now()}:null;LS.set('mk.session',ACC.session);if(u&&u.suc&&sucById(u.suc)){S.suc=u.suc;LS.set('sq.suc',u.suc)}}
 // Bloqueo tras intentos fallidos (por cuenta, en este dispositivo)
 const tries=id=>LS.get('mk.tries.'+id,{n:0,until:0});
 async function checkPin(u,pin){const t=tries(u.id);if(Date.now()<t.until)throw new Error(`Demasiados intentos. Espera ${Math.ceil((t.until-Date.now())/1000)} s.`);
@@ -1753,8 +1753,12 @@ const Gate={el:null,
   actions:[{label:'Cancelar',value:null},{label:'Cambiar contraseña',cls:'pri',run:async b=>{const c=$('#rc_c',b).value.trim().toUpperCase();if((await hashPin(c,u.recSalt))!==u.recHash)throw new Error('Código incorrecto');const p=$('#rc_p',b).value;validClave(p,'principal');const salt=randB64(16);return{salt,hash:await hashPin(p,salt)}}}]});
   if(r){await API.putUser({...u,...r});toast('Contraseña cambiada. Entra con la nueva.','ok')}}
 };
-function afterLogin(){renderNav();renderMe();turnoIn().catch(()=>{});ensureDaily().catch(()=>{});const k=(location.hash||'').slice(1);if(!VIEWS[k]||!can(VIEW_PERM[k]))location.hash='#'+homeView();else route();Host.maybeStart()}
+function afterLogin(){renderNav();renderMe();serial(closeStale).then(()=>turnoIn()).catch(()=>{});ensureDaily().catch(()=>{});const k=(location.hash||'').slice(1);if(!VIEWS[k]||!can(VIEW_PERM[k]))location.hash='#'+homeView();else route();Host.maybeStart()}
 const homeView=()=>['panel','vender','inventario'].find(v=>can(VIEW_PERM[v]))||'inventario';
+// Bloqueo automático por inactividad: gerencia 10 min, personal 30 min. No cierra el turno ni vacía el carrito.
+let lastTouch=Date.now();for(const ev of['pointerdown','keydown','touchstart','wheel'])addEventListener(ev,()=>{lastTouch=Date.now()},{passive:true,capture:true});
+function lockScreen(reason='Merkaria se bloqueó por inactividad. Vuelve a ingresar.'){const u=me();if(!u)return;ACC.lockedUid=u.id;Cam.stop();ACC.session=null;LS.set('mk.session',null);renderMe();Gate.show();toast(reason,'warn',null,null,8000)}
+setInterval(()=>{const u=me();if(!u||(typeof Scanner!=='undefined'&&Scanner.el))return;const min=(isPrincipal(u)||(u.perm&&u.perm.reportes))?10:30;if(Date.now()-lastTouch>min*60000)lockScreen()},30000);
 async function logout(){Cam.stop();try{await turnoOut()}catch(e){}setSession(null);S.cart=[];saveCart();renderMe();Gate.show()}
 function renderMe(){const u=me();document.body.classList.toggle('nocost',!can('reportes'));const el=$('#me1');if(!el)return;
  el.innerHTML=u?`<span class="av">${esc(initials(u.nombre))}</span><div><b>${esc(u.nombre)}</b><small>${isPrincipal(u)?'Cuenta principal':'Vendedor'}</small></div>${ACC.owner&&isPrincipal(u)?'':`<button type="button" class="btn ghost icon-btn" id="me_out" title="Cerrar sesión" aria-label="Cerrar sesión">${ic('out')}</button>`}`:'';
@@ -2125,9 +2129,19 @@ async function taskFinish(t,nota=''){const u=me();if(!u)return;return serial(asy
 // Tareas que se repiten cada día: crea la de hoy una sola vez (id fijo por día)
 async function ensureDaily(){const day=dayKey(Date.now());for(const tp of S.tasks.filter(t=>t.repetir==='diario'&&t.activa!==false&&t.fecha<=day)){const id=tp.id+'_'+day;if(S.tasks.some(t=>t.id===id))continue;
  await API.putTask({id,tpl:tp.id,titulo:tp.titulo,tipo:tp.tipo,uid:tp.uid,nombre:tp.nombre,suc:tp.suc,fecha:day,desde:tp.desde,hasta:tp.hasta,nota:tp.nota,estado:'pendiente',sesiones:[],creado:Date.now(),por:tp.por})}}
+// Cierra actividades que quedaron abiertas de días anteriores (alguien no cerró sesión).
+// La hora de cierre es su último movimiento de ese día (venta, kardex o tarea), nunca más de 12 h.
+async function closeStale(){const today=dayKey(Date.now());
+ for(const a of S.acts.filter(a=>!a.fin&&dayKey(a.ini)<today)){const d=dayKey(a.ini);
+  const last=Math.max(a.ini,...S.sales.filter(v=>v.vend?.id===a.uid&&dayKey(v.ts)===d).map(v=>v.ts),...S.moves.filter(m=>m.por?.id===a.uid&&dayKey(m.ts)===d).map(m=>m.ts),...S.acts.filter(x=>x.uid===a.uid&&dayKey(x.ini)===d).map(x=>x.fin||x.ini));
+  const end=new Date(d+'T23:59:59').getTime();const fin=Math.min(last,a.ini+12*3600e3,end);
+  await API.putAct({...a,fin:Math.max(fin,a.ini),autoCierre:true});
+  if(a.tipo==='tarea'&&a.taskId){const t=S.tasks.find(x=>x.id===a.taskId);if(t&&t.estado==='en_curso')await API.putTask({...t,estado:'pausada',sesiones:(t.sesiones||[]).map(s=>s.fin?s:{...s,fin:Math.max(fin,s.ini)})})}}}
+// Cierra todo lo abierto de una persona (al cerrar su sesión o cuando entra otra en el mismo equipo)
+async function closeUser(uidv){const now=Date.now();await closeOpen(uidv,now);for(const a of S.acts.filter(a=>a.uid===uidv&&a.tipo==='turno'&&!a.fin))await API.putAct({...a,fin:now})}
 // Turno: entrada al iniciar sesión, salida al cerrarla
 async function turnoIn(){const u=me();if(!u)return;const day=dayKey(Date.now());if(S.acts.some(a=>a.uid===u.id&&a.tipo==='turno'&&!a.fin&&dayKey(a.ini)===day))return;await API.putAct({id:uid('a_'),...sigOf(u),tipo:'turno',ini:Date.now(),suc:curSuc().id})}
-async function turnoOut(){const u=me();if(!u)return;const now=Date.now();await closeOpen(u.id,now);for(const a of S.acts.filter(a=>a.uid===u.id&&a.tipo==='turno'&&!a.fin))await API.putAct({...a,fin:now})}
+async function turnoOut(){const u=me();if(u)await closeUser(u.id)}
 // Una venta registrada sin actividad abierta inicia sola el tiempo de venta
 function autoSelling(v){try{const u=me();if(u&&v&&v.vend?.id===u.id&&!openAct(u.id))startAct('venta',{auto:true}).catch(()=>{})}catch(e){}}
 let tdTimer=0;
@@ -2138,7 +2152,7 @@ VIEWS.tareas={mount(v){const boss=isBoss();if(TD.uid!==me()?.id){TD.uid=me()?.id
  ${boss?`<div class="row" style="margin-bottom:14px"><div class="seg" id="td_tabs"><button type="button" data-t="equipo">Equipo en vivo</button><button type="button" data-t="lista">Tareas asignadas</button><button type="button" data-t="mi">Mi día</button></div><input type="date" id="td_day" value="${esc(TD.day)}" style="width:auto" aria-label="Día"></div>`:''}
  <div id="td_body"></div>`;
  if(boss){$$('#td_tabs button').forEach(b=>b.onclick=()=>{TD.tab=b.dataset.t;this.refresh()});$('#td_new').onclick=()=>editTask(null);$('#td_day').onchange=e=>{TD.day=e.target.value||dayKey(Date.now());this.refresh()}}
- ensureDaily().catch(()=>{});clearInterval(tdTimer);tdTimer=setInterval(()=>$$('[data-clock]').forEach(el=>{el.textContent=clockTxt(Date.now()-(+el.dataset.clock))}),1000)},
+ serial(closeStale).then(ensureDaily).catch(()=>{});clearInterval(tdTimer);tdTimer=setInterval(()=>$$('[data-clock]').forEach(el=>{el.textContent=clockTxt(Date.now()-(+el.dataset.clock))}),1000)},
  leave(){clearInterval(tdTimer)},
  refresh(){const el=$('#td_body');if(!el||!me())return;if(document.activeElement&&el.contains(document.activeElement)&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
   $$('#td_tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===TD.tab));
@@ -2167,7 +2181,7 @@ VIEWS.tareas={mount(v){const boss=isBoss();if(TD.uid!==me()?.id){TD.uid=me()?.id
  taskRows(box,list,mine){const a=me()?openAct(me().id):null;
   box.innerHTML=list.map(t=>{const st=TEST[t.estado]||TEST.pendiente;const late=taskLate(t);const live=a&&a.taskId===t.id;
    return `<div class="li" style="align-items:flex-start"><div class="grow"><b data-tt></b><div class="small muted">${esc(TTIPOS[t.tipo]||'Tarea')}${t.desde?` · ${esc(t.desde)}${t.hasta?'–'+esc(t.hasta):''}`:''}${!mine&&t.nombre?' · '+esc(t.nombre):''}${t.fecha!==dayKey(Date.now())?' · del '+esc(fday(t.fecha+'T12:00')):''}</div>${t.nota?`<div class="small" data-tn style="margin-top:2px"></div>`:''}
-    <div class="row" style="gap:6px;margin-top:6px"><span class="pill ${st[1]}">${st[0]}</span>${late?'<span class="pill bad">atrasada</span>':''}${spent(t.sesiones)?`<span class="small muted">${live?`<b data-clock="${Date.now()-spent(t.sesiones)}">${clockTxt(spent(t.sesiones))}</b>`:durTxt(spent(t.sesiones))}</span>`:''}</div></div>
+    <div class="row" style="gap:6px;margin-top:6px"><span class="pill ${st[1]}">${st[0]}</span>${late?'<span class="pill bad">atrasada</span>':''}${!mine&&!['hecha','cancelada'].includes(t.estado)&&!S.users.some(u=>u.id===t.uid&&u.activo!==false)?'<span class="pill bad">persona desactivada · reasígnala</span>':''}${spent(t.sesiones)?`<span class="small muted">${live?`<b data-clock="${Date.now()-spent(t.sesiones)}">${clockTxt(spent(t.sesiones))}</b>`:durTxt(spent(t.sesiones))}</span>`:''}</div></div>
     <div class="row" style="gap:6px;flex-wrap:nowrap">${mine&&!['hecha','cancelada'].includes(t.estado)?(live?`<button class="btn sm" data-tp="${esc(t.id)}">Pausar</button><button class="btn sm pri" data-tf="${esc(t.id)}">Terminar</button>`:`<button class="btn sm pri" data-ts="${esc(t.id)}">${t.estado==='pausada'?'Seguir':'Iniciar'}</button>`):''}${!mine&&isBoss()?`<button class="btn sm" data-te="${esc(t.id)}">Editar</button>`:''}</div></div>`}).join('')||`<div class="empty" style="padding:24px 10px">${ic('list')}<p style="margin:0">${mine?'No tienes tareas asignadas hoy. Si estás atendiendo, toca “Estoy vendiendo”.':'Sin tareas para este día.'}</p></div>`;
   $$('[data-tt]',box).forEach((b,i)=>b.textContent=list[i].titulo);$$('[data-tn]',box).forEach(n=>{const i=$$('.li',box).indexOf(n.closest('.li'));n.textContent=list[i].nota});
   const T=id=>S.tasks.find(x=>x.id===id);const run=(fn,msg)=>async()=>{try{await fn();toast(msg,'ok')}catch(e){toast(e.message,'bad')}};
@@ -2234,7 +2248,7 @@ addEventListener('pagehide',()=>camStop());
 document.addEventListener('visibilitychange',()=>{if(document.hidden)camStop()});
 window.addEventListener('load',()=>{if(S.view==='etiquetas')changed()});
 boot();
-window.__SQ={taskStart,taskPause,taskFinish,startAct,stopAct,openAct,dayStats,ensureDaily,editTask,makeUser,setSession,afterLogin,Host,Scanner,Gate,ACC,me,can,hashPin,detectDevice,parseLink,addToCart,S,API,registrarVenta,anularVenta,ingresoNuevo,ingresoExistente,onCode,labelsPdf,salePdf,calcTotals,analysis,crearOrden,iniciarOrden,terminarOrden,anularOrden,stockIn,maxProducible,restoreData,dumpData,curSuc,SUCS,Drive,storageInfo,archiveOld};
+window.__SQ={lockScreen,closeStale,taskStart,taskPause,taskFinish,startAct,stopAct,openAct,dayStats,ensureDaily,editTask,makeUser,setSession,afterLogin,Host,Scanner,Gate,ACC,me,can,hashPin,detectDevice,parseLink,addToCart,S,API,registrarVenta,anularVenta,ingresoNuevo,ingresoExistente,onCode,labelsPdf,salePdf,calcTotals,analysis,crearOrden,iniciarOrden,terminarOrden,anularOrden,stockIn,maxProducible,restoreData,dumpData,curSuc,SUCS,Drive,storageInfo,archiveOld};
 }
 </script>
 </body>
